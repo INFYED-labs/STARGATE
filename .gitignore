@@ -1,2 +1,7 @@
 /target
 /sg-build-*
+/dist/
+/.hermes/
+.vercel/
+.env*
+.DS_Store

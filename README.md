@@ -1,6 +1,45 @@
-# STARGATE 0.1 • Infyed Labs
+# STARGATE
 
-Local research compiler, not a general-purpose release. No registry dependencies. Tested on Apple Silicon macOS with rustc/cargo 1.100.0 and Apple clang 21.0.0. No Python, JS, Rust or C evaluation of `.sg` programs. clang consumes LLVM IR, not generated C. No installer, global PATH changes or website.
+**A research programming language for explicit state transitions and executable contracts.**
+
+Infyed Labs · 0.1.0 · Experimental · `.sg`
+
+STARGATE programs describe what must hold on entry, after each state transition and before returning a value. A handwritten Rust frontend checks types, ownership and declared effects, then lowers programs to a typed slot IR shared by an interpreter and an LLVM backend.
+
+[Language specification](SPEC.md) · [Examples](examples/) · [Research](RESEARCH.md) · [Measurements](EVIDENCE.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+```text
+gate countdown(n: int) -> int
+    enter n >= 0
+    hold n >= 0
+    leave result == 0 {
+    n == 0 => give n;
+    _ => next(n - 1);
+}
+
+gate main() -> int {
+    _ => give countdown(5);
+}
+```
+
+`next` replaces the whole parameter tuple simultaneously. Change the decrement to `2` and the **hold** check catches the transition below zero. Running a contract is not a mathematical proof.
+
+## Quick start
+
+Tested on Apple Silicon macOS with Rust/Cargo 1.100.0 and Apple Clang 21.0.0. Use a recent stable Rust with edition 2024 support. No third-party Cargo dependencies. Native builds and the full test suite require `/usr/bin/clang` (Xcode Command Line Tools on macOS).
+
+```sh
+git clone https://github.com/surnameburnerac-ship-it/STARGATE.git
+cd STARGATE
+cargo build --release --offline --locked
+./target/release/stargate run examples/gcd.sg  # 21
+```
+
+## Scope
+
+- **Available:** integers, bits, linear parcels, immutable bindings, calls to earlier gates, guarded transitions, bounded execution, input grants, diagnostics, agent proposals and native compilation for pure modules.
+- **Not available:** collections, strings, imports, arbitrary recursion, guest file/network access, threads, self-hosting or a proof checker. This is not a production sandbox.
+- **Browser:** [build the playground](web/README.md) from the same Rust frontend and VM. The browser does not invoke Clang.
 
 ## Run from the project root
 
@@ -43,4 +82,4 @@ rustc research/compare.rs -o target/compare && target/compare
 rustc research/count.rs -o target/count && target/count
 ```
 
-Tests assume standard Cargo target directory and macOS clang. Fresh build and test paths use process IDs; if reused, switch to a fresh checkout rather than overwriting artifacts. See SPEC.md, SECURITY.md, RESEARCH.md and EVIDENCE.md. No owner acceptance or release implied.
+Tests assume standard Cargo target directory and macOS clang. Fresh build and test paths use process IDs; if reused, switch to a fresh checkout rather than overwriting artifacts. See SPEC.md, SECURITY.md, RESEARCH.md and EVIDENCE.md.
