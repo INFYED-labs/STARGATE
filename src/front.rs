@@ -1,0 +1,310 @@
+use crate::{Res, Ty};
+
+#[derive(Debug)]
+pub enum Expr {
+    Num(i64),
+    Bit(bool),
+    Name(String),
+    Call(String, Vec<Expr>),
+    Binary(String, Box<Expr>, Box<Expr>),
+}
+pub enum End {
+    Give(Expr),
+    Next(Vec<Expr>),
+    Fail(i64),
+}
+pub struct Gate {
+    pub name: String,
+    pub params: Vec<(String, Ty)>,
+    pub ret: Ty,
+    pub input: bool,
+    pub enter: Option<Expr>,
+    pub hold: Option<Expr>,
+    pub leave: Option<Expr>,
+    pub spans: Vec<std::ops::Range<usize>>,
+    pub bindings: Vec<(String, Expr)>,
+    pub arms: Vec<(Option<Expr>, End)>,
+}
+
+pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
+    if s.len() > 65536 || !s.is_ascii() {
+        return Err("source: require ASCII, at most 65536 bytes".into());
+    }
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut tokens = vec![];
+    while i < b.len() {
+        let start = i;
+        let c = b[i];
+        i += 1;
+        match c {
+            b'#' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1
+                }
+                continue;
+            }
+            _ if c.is_ascii_whitespace() => continue,
+            _ if c.is_ascii_alphabetic() => {
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1
+                }
+            }
+            b'0'..=b'9' => {
+                while i < b.len() && b[i].is_ascii_digit() {
+                    i += 1
+                }
+            }
+            _ if matches!(
+                s.get(start..start + 2),
+                Some("->" | "=>" | ":=" | "==" | "!=" | "<=" | ">=")
+            ) =>
+            {
+                i += 1
+            }
+            _ if b"(){}:;,!_+-*/%<>".contains(&c) => (),
+            _ => return Err(format!("byte {start}: invalid character")),
+        }
+        if i - start > 80 || tokens.len() >= 8192 {
+            return Err(format!("byte {start}: token limit"));
+        }
+        tokens.push((&s[start..i], start));
+    }
+    tokens.push(("", s.len()));
+    Ok(tokens)
+}
+struct Parser<'a> {
+    tokens: Vec<(&'a str, usize)>,
+    i: usize,
+}
+impl<'a> Parser<'a> {
+    fn peek(&self) -> &'a str {
+        self.tokens[self.i].0
+    }
+    fn eat(&mut self, k: &str) -> bool {
+        if self.peek() == k {
+            self.i += 1;
+            true
+        } else {
+            false
+        }
+    }
+    fn need(&mut self, k: &str) -> Res<()> {
+        if self.eat(k) {
+            Ok(())
+        } else {
+            Err(format!("expected {k}, got {:?}", self.peek()))
+        }
+    }
+    fn id(&mut self) -> Res<String> {
+        let s = self.peek();
+        if !s.starts_with(|c: char| c.is_ascii_alphabetic())
+            || matches!(
+                s,
+                "gate"
+                    | "enter"
+                    | "hold"
+                    | "leave"
+                    | "next"
+                    | "give"
+                    | "fail"
+                    | "true"
+                    | "false"
+                    | "int"
+                    | "bit"
+                    | "parcel"
+                    | "result"
+                    | "pack"
+                    | "take"
+                    | "input"
+            )
+        {
+            return Err(format!("expected identifier, got {s:?}"));
+        }
+        self.i += 1;
+        Ok(s.into())
+    }
+    fn ty(&mut self) -> Res<Ty> {
+        let t = match self.peek() {
+            "int" => Ty::Int,
+            "bit" => Ty::Bit,
+            "parcel" => Ty::Parcel,
+            _ => return Err("expected type".into()),
+        };
+        self.i += 1;
+        Ok(t)
+    }
+    fn number(&mut self) -> Res<i64> {
+        let n = self.peek().parse().map_err(|_| "expected i64 literal")?;
+        self.i += 1;
+        Ok(n)
+    }
+    fn args(&mut self, d: usize) -> Res<Vec<Expr>> {
+        self.need("(")?;
+        let mut xs = vec![];
+        if !self.eat(")") {
+            loop {
+                xs.push(self.expr(0, d)?);
+                if self.eat(")") {
+                    break;
+                }
+                self.need(",")?;
+            }
+        }
+        Ok(xs)
+    }
+    fn expr(&mut self, min: u8, d: usize) -> Res<Expr> {
+        if d > 32 {
+            return Err("nesting limit".into());
+        }
+        let start = self.i;
+        let mut x = match self.peek() {
+            "(" => {
+                self.i += 1;
+                let e = self.expr(0, d + 1)?;
+                self.need(")")?;
+                e
+            }
+            "true" | "false" => {
+                let b = self.peek() == "true";
+                self.i += 1;
+                Expr::Bit(b)
+            }
+            s if s.starts_with(|c: char| c.is_ascii_digit()) => Expr::Num(self.number()?),
+            s => {
+                let name = if matches!(s, "input" | "result" | "pack" | "take") {
+                    self.i += 1;
+                    s.into()
+                } else {
+                    self.id()?
+                };
+                if self.peek() == "(" {
+                    Expr::Call(name, self.args(d + 1)?)
+                } else {
+                    Expr::Name(name)
+                }
+            }
+        };
+        let mut compared = false;
+        loop {
+            let op = self.peek();
+            let prec = match op {
+                "==" | "!=" | "<" | ">" | "<=" | ">=" => 1,
+                "+" | "-" => 2,
+                "*" | "/" | "%" => 3,
+                _ => break,
+            };
+            if prec < min {
+                break;
+            }
+            if compared {
+                return Err("chained comparison".into());
+            }
+            compared = prec == 1;
+            self.i += 1;
+            let y = self.expr(prec + 1, d + 1)?;
+            x = Expr::Binary(op.into(), Box::new(x), Box::new(y));
+            if self.i - start > 128 {
+                return Err("expression limit".into());
+            }
+        }
+        Ok(x)
+    }
+    fn clause(&mut self, k: &str) -> Res<Option<Expr>> {
+        if self.eat(k) {
+            Ok(Some(self.expr(0, 0)?))
+        } else {
+            Ok(None)
+        }
+    }
+    fn gate(&mut self) -> Res<Gate> {
+        self.need("gate")?;
+        let name = self.id()?;
+        self.need("(")?;
+        let mut params = vec![];
+        if !self.eat(")") {
+            loop {
+                let n = self.id()?;
+                self.need(":")?;
+                params.push((n, self.ty()?));
+                if self.eat(")") {
+                    break;
+                }
+                self.need(",")?;
+            }
+        }
+        self.need("->")?;
+        let ret = self.ty()?;
+        let input = self.eat("!");
+        if input {
+            self.need("input")?
+        }
+        let enter = self.clause("enter")?;
+        let hold = self.clause("hold")?;
+        let leave = self.clause("leave")?;
+        self.need("{")?;
+        let mut spans = vec![];
+        let mut bindings = vec![];
+        while self.tokens.get(self.i + 1).is_some_and(|t| t.0 == ":=") {
+            let n = self.id()?;
+            self.i += 1;
+            let start = self.tokens[self.i].1;
+            bindings.push((n, self.expr(0, 0)?));
+            spans.push(start..self.tokens[self.i].1);
+            self.need(";")?;
+        }
+        let mut arms = vec![];
+        loop {
+            let g = if self.eat("_") {
+                None
+            } else {
+                Some(self.expr(0, 0)?)
+            };
+            self.need("=>")?;
+            let end = if self.eat("give") {
+                End::Give(self.expr(0, 0)?)
+            } else if self.eat("next") {
+                End::Next(self.args(0)?)
+            } else {
+                self.need("fail")?;
+                End::Fail(self.number()?)
+            };
+            self.need(";")?;
+            let last = g.is_none();
+            arms.push((g, end));
+            if last {
+                break;
+            }
+        }
+        self.need("}")?;
+        Ok(Gate {
+            name,
+            params,
+            ret,
+            input,
+            enter,
+            hold,
+            leave,
+            spans,
+            bindings,
+            arms,
+        })
+    }
+}
+pub fn parse(s: &str) -> Res<Vec<Gate>> {
+    let mut p = Parser {
+        tokens: lex(s)?,
+        i: 0,
+    };
+    let mut gates = vec![];
+    while !p.peek().is_empty() {
+        if gates.len() >= 64 {
+            return Err("gate limit".into());
+        }
+        gates.push(
+            p.gate()
+                .map_err(|e| format!("byte {}: {e}", p.tokens[p.i].1))?,
+        )
+    }
+    Ok(gates)
+}

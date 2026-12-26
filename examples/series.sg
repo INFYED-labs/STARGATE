@@ -1,0 +1,12 @@
+gate sum(n: int, acc: int) -> int
+    enter n >= 0
+    hold acc >= 0
+    leave result == acc {
+    n == 0 => give acc;
+    _ => next(n - 1, acc + n);
+}
+
+gate main() -> int leave result == 1800030000 {
+    count := 60000;
+    _ => give sum(count, 0);
+}

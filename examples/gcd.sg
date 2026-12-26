@@ -1,0 +1,11 @@
+gate gcd(a: int, b: int) -> int
+    enter a > 0
+    hold b >= 0
+    leave result > 0 {
+    b == 0 => give a;
+    _ => next(b, a % b);
+}
+
+gate main() -> int {
+    _ => give gcd(1071, 462);
+}

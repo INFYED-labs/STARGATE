@@ -1,0 +1,28 @@
+# 0.1 local milestone record
+
+## 0 — invention and design
+Three candidates, sources and decisions: RESEARCH.md and SPEC.md. Small swap and notation probes in research/. The transition design did not beat saved temporaries on correctness. The side-table fault is avoidable in both designs. The notation chosen was not the shortest. No comprehension, ambiguity-frequency or model-generation experiment. Original work here is the specific grammar, typed transition representation, exact-use enforcement at each arm, and edit boundary implemented for this project. Prior concepts include guarded commands, state machines, simultaneous updates, linear typing, checked arithmetic, contracts, capabilities and LLVM SSA. No evidence of worldwide uniqueness. No external codebase was used as the frontend. Research is preliminary; not a literature or intellectual-property clearance.
+
+## 1–2 — working foundation, restricted safety profile
+17 Rust integration tests including 12 native fixtures, 10,000 square-root outputs compared against Rust i64::isqrt, absolute value across -500..500, 2,680 single-byte mutation attempts on one seed (crash smoke, not coverage-guided fuzzing). Swapping tuple slots, invalid types, missing default, unauthorized reads, overflow, unconsumed resources, repeated moves, predicate failures and fuel exhaustion tested. Parcel rebinding uses a fresh slot to prevent the old name becoming live again. No real file handles, pointers, heap collections, recoverable error union, concurrency, multi-file imports, standard library or unsafe boundary. No claim of soundness proof. Acyclic calls plus bounded transitions trade expressiveness for predictability.
+
+## 3 — native slice
+Mach-O arm64 verified with file; Euclid and series executed both ways. tests/native.rs compares status against expected codes and successful values against VM. Both use the same lowering, so shared defects can survive. LLVM invoked at -O2. No x86 testing, dynamic native inputs, SIMD study, LTO, Cranelift benchmark or native speed claim. Closed programs can be constant-folded; use equivalent runtime inputs before performance comparisons.
+
+Local optimized sample (examples/measure.rs, 11 batches, medians, series.sg):
+
+| Work | ns/op | range |
+|---|---:|---:|
+| Parse + static checks + fold | 5238 | 3788–12043 |
+| VM incl. contracts and fuel | 1582822 | 1568358–1619722 |
+| Rust checked loop without fuel | 31717 | 31396–33031 |
+
+VM about 50x slower here; not an equal-safety comparison. Compiler 650272 bytes. Earlier series executable 50056 bytes, one native build 0.06 s wall, 37224448 bytes max RSS. Root sweep 0.05 s wall, 2113536 bytes max RSS, includes process startup. No isolation of verification cost from execution. Do not generalize single-machine measurements.
+
+## 4–5 — partial verification and tooling
+`verify` checks one execution; `sweep` enumerates inclusive inputs (1–10000 values, shared 1000000 ticks) and stops on first error. Both report universal correctness unknown. The root mutant with step 2 fails leave at input 1. No SMT proof, no certificate, no inference of intent, no guaranteed termination. Limits: 65536 source bytes, 8192 tokens, 80 bytes/token, 64 gates, 1024 slots per gate, parser depth 32 and binary expression span cap 128 tokens, 100000 ticks per ordinary run. Fuel is per header visit, not instruction.
+
+Protocol v1: `inspect FILE` JSON lists gate names, argument and return types, effect, calls, contract AST strings and local gate.binding IDs stable under unrelated edits. `propose FILE gate.binding EXPR` rejects comments and structural delimiters, edits only one RHS span, recompiles, preserves local types, runs without grants and prints candidate source only on success. Failure emits JSON on stderr. Owner compares candidate with original and reruns external tests; discard stdout to roll back. No commit endpoint. Does not prevent arbitrary host writes by an agent given filesystem credentials, vacuous contracts, changing behavior outside covered inputs or weakening indirectly specified properties. Protect original, compiler and oracle separately. Full recheck, no incremental cache, no automatic repairs. Audit warns about unreachable gates, constant guards and unused bindings; never a deploy verdict. Unused does not mean safe to remove (it can trap). No measured false-positive rate or architectural policy engine.
+
+## 6–7 — not complete
+No acceptance apps or self-hosting. No independent hidden suite, cross-language compiler proof, formal security review or AI token/repair metrics. cargo-audit unavailable and offline install failed; lockfile and cargo metadata show no third-party crates. Does not audit toolchain or OS. No website, public release, browser, endpoint or account changes. Highest-value next gate: owner supplies an unseen task, expected results and at least one deliberately incorrect edit. Compare both paths against that oracle, then add dynamic native inputs and repeat. Before public release review naming conflicts, provenance, security, benchmark fairness and explicit owner approval.

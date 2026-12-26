@@ -1,0 +1,9 @@
+gate double(p: parcel) -> int {
+    n := take(p);
+    _ => give n * 2;
+}
+
+gate main() -> int ! input {
+    ticket := pack(input());
+    _ => give double(ticket);
+}

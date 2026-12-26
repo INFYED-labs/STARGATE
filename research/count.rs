@@ -1,0 +1,1 @@
+fn main(){for s in include_str!("syntax.txt").lines(){let mut it=s.chars().peekable();let mut n=0;while let Some(c)=it.next(){if c.is_whitespace(){continue}n+=1;if c.is_alphanumeric(){while it.peek().is_some_and(|d|d.is_alphanumeric()){it.next();}}else if matches!(c,'-'|'=') && it.peek()==Some(&'>'){it.next();}}println!("{n}: {s}")}}

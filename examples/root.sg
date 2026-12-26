@@ -1,0 +1,13 @@
+# Integer square root: the state must stay below the target.
+gate root(n: int, k: int) -> int
+    enter n >= 0
+    hold k * k <= n
+    leave (result + 1) * (result + 1) > n {
+    candidate := k + 1;
+    candidate * candidate > n => give k;
+    _ => next(n, candidate);
+}
+
+gate main() -> int ! input {
+    _ => give root(input(), 0);
+}

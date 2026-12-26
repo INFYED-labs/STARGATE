@@ -1,0 +1,3 @@
+gate inc(x: int) -> int { _ => give x + 1; }
+(inc (x int) int (give (+ x 1)))
+inc : int -> int | x => x + 1 .

@@ -1,0 +1,269 @@
+use super::*;
+use front::{End, Expr, Gate};
+use std::collections::{BTreeMap, BTreeSet};
+struct Builder<'a> {
+    prior: &'a [Unit],
+    u: Unit,
+    names: BTreeMap<String, Slot>,
+    live: BTreeSet<Slot>,
+    used: BTreeSet<String>,
+    warnings: &'a mut Vec<String>,
+}
+impl Builder<'_> {
+    fn slot(&mut self, t: Ty) -> Res<Slot> {
+        let i = self.u.types.len();
+        if i >= 1024 {
+            return Err("slot limit".into());
+        }
+        self.u.types.push(t);
+        Ok(i)
+    }
+    fn bind(&mut self, n: &str, i: Slot) -> Res<()> {
+        if self.names.insert(n.into(), i).is_some() {
+            return Err(format!("duplicate {n}"));
+        }
+        if self.u.types[i] == Ty::Parcel {
+            self.live.insert(i);
+        }
+        Ok(())
+    }
+    fn expect(&self, i: Slot, want: Ty) -> Res<()> {
+        let got = self.u.types[i];
+        if got != want {
+            return Err(format!("expected {want:?}, got {got:?}"));
+        }
+        Ok(())
+    }
+    fn args(&mut self, xs: &[Expr], params: &[Ty]) -> Res<Vec<Slot>> {
+        if xs.len() != params.len() {
+            return Err("arity mismatch".into());
+        }
+        xs.iter()
+            .zip(params)
+            .map(|(x, &t)| {
+                let i = self.expr(x, false)?;
+                self.expect(i, t)?;
+                Ok(i)
+            })
+            .collect()
+    }
+    fn expr(&mut self, x: &Expr, pure: bool) -> Res<Slot> {
+        let op = match x {
+            Expr::Num(n) => Op::Const(self.slot(Ty::Int)?, *n),
+            Expr::Bit(b) => Op::Const(self.slot(Ty::Bit)?, i64::from(*b)),
+            Expr::Name(n) => {
+                let i = *self
+                    .names
+                    .get(n)
+                    .ok_or_else(|| format!("unknown binding {n}"))?;
+                self.used.insert(n.clone());
+                if self.u.types[i] == Ty::Parcel && (pure || !self.live.remove(&i)) {
+                    return Err(format!("parcel {n} moved or used in predicate"));
+                }
+                return Ok(i);
+            }
+            Expr::Binary(k, a, b) => {
+                let l = self.expr(a, pure)?;
+                let r = self.expr(b, pure)?;
+                let t = self.u.types[l];
+                self.expect(r, t)?;
+                if t == Ty::Parcel || (t == Ty::Bit && !matches!(k.as_str(), "==" | "!=")) {
+                    return Err(format!("invalid {k} for {t:?}"));
+                }
+                let out = if matches!(k.as_str(), "+" | "-" | "*" | "/" | "%") {
+                    Ty::Int
+                } else {
+                    Ty::Bit
+                };
+                Op::Binary(self.slot(out)?, k.clone(), l, r)
+            }
+            Expr::Call(n, xs) => {
+                if pure {
+                    return Err("call in predicate".into());
+                }
+                match n.as_str() {
+                    "input" => {
+                        if !xs.is_empty() || !self.u.input {
+                            return Err("input() requires ! input".into());
+                        }
+                        Op::Input(self.slot(Ty::Int)?)
+                    }
+                    "pack" | "take" => {
+                        let (from, to) = if n == "pack" {
+                            (Ty::Int, Ty::Parcel)
+                        } else {
+                            (Ty::Parcel, Ty::Int)
+                        };
+                        let i = self.args(xs, &[from])?[0];
+                        Op::Move(self.slot(to)?, i)
+                    }
+                    _ => {
+                        let (idx, f) = self
+                            .prior
+                            .iter()
+                            .enumerate()
+                            .find(|(_, f)| f.name == *n)
+                            .ok_or_else(|| format!("unknown or forward call {n}"))?;
+                        if f.input && !self.u.input {
+                            return Err(format!("{n} requires ! input"));
+                        }
+                        let v = self.args(xs, &f.types[..f.arity])?;
+                        Op::Call(self.slot(f.ret)?, idx, v)
+                    }
+                }
+            }
+        };
+        self.u.code.push(op);
+        Ok(self.u.types.len() - 1)
+    }
+    fn check(&mut self, e: &Option<Expr>, k: &'static str) -> Res<()> {
+        if let Some(x) = e {
+            let i = self.expr(x, true)?;
+            self.expect(i, Ty::Bit)?;
+            self.u.code.push(Op::Check(i, k))
+        }
+        Ok(())
+    }
+    fn lower(mut self, g: &Gate) -> Res<Unit> {
+        for (n, t) in &g.params {
+            let i = self.slot(*t)?;
+            self.bind(n, i)?
+        }
+        let params = self.names.clone();
+        self.check(&g.enter, "enter")?;
+        self.u.header = self.u.code.len();
+        self.u.code.push(Op::Tick);
+        self.check(&g.hold, "hold")?;
+        for (n, x) in &g.bindings {
+            let mut i = self.expr(x, false)?;
+            if self.u.types[i] == Ty::Parcel {
+                let dst = self.slot(Ty::Parcel)?;
+                self.u.code.push(Op::Move(dst, i));
+                i = dst;
+            }
+            self.bind(n, i)?;
+            self.u.locals.push(i);
+        }
+        let start = self.live.clone();
+        let mut gives = false;
+        for (guard, end) in &g.arms {
+            self.live.clone_from(&start);
+            let mut skip = None;
+            if let Some(x) = guard {
+                let i = self.expr(x, true)?;
+                self.expect(i, Ty::Bit)?;
+                skip = Some((self.u.code.len(), i));
+                self.u.code.push(Op::Unless(i, 0));
+                if let Expr::Bit(b) = x {
+                    self.warnings.push(format!(
+                        "{}: constant guard {b}; unreachable branch",
+                        g.name
+                    ))
+                }
+            }
+            let op = match end {
+                End::Fail(n) => Op::Fail(*n),
+                End::Next(xs) => {
+                    let ts = self.u.types[..self.u.arity].to_vec();
+                    Op::Next(self.args(xs, &ts)?)
+                }
+                End::Give(x) => {
+                    gives = true;
+                    let i = self.expr(x, false)?;
+                    self.expect(i, self.u.ret)?;
+                    let old = std::mem::replace(&mut self.names, params.clone());
+                    self.names.insert("result".into(), i);
+                    self.check(&g.leave, "leave")?;
+                    self.names = old;
+                    Op::Return(i)
+                }
+            };
+            if !matches!(op, Op::Fail(_)) && !self.live.is_empty() {
+                return Err("unconsumed parcel".into());
+            }
+            self.u.code.push(op);
+            if let Some((pos, i)) = skip {
+                self.u.code[pos] = Op::Unless(i, self.u.code.len())
+            }
+        }
+        if !gives && g.leave.is_some() {
+            return Err("leave requires a give arm".into());
+        }
+        for (n, _) in &g.bindings {
+            if !self.used.contains(n) {
+                self.warnings
+                    .push(format!("{}: unused binding {n}", g.name))
+            }
+        }
+        Ok(self.u)
+    }
+}
+pub fn compile(s: &str) -> Res<Program> {
+    let mut units: Vec<Unit> = vec![];
+    let mut warnings = vec![];
+    for g in front::parse(s)? {
+        if units.iter().any(|u| u.name == g.name) {
+            return Err(format!("duplicate gate {}", g.name));
+        }
+        let u = Unit {
+            name: g.name.clone(),
+            arity: g.params.len(),
+            ret: g.ret,
+            input: g.input,
+            types: vec![],
+            locals: vec![],
+            code: vec![],
+            header: 0,
+        };
+        let b = Builder {
+            prior: &units,
+            u,
+            names: BTreeMap::new(),
+            used: BTreeSet::new(),
+            live: BTreeSet::new(),
+            warnings: &mut warnings,
+        };
+        let mut unit = b.lower(&g).map_err(|e| format!("{}: {e}", g.name))?;
+        // Each temporary has a single definition. Never fold a trap or assume a parameter constant.
+        let mut constants = vec![None; unit.types.len()];
+        for op in &mut unit.code {
+            match op {
+                Op::Const(i, n) => constants[*i] = Some(*n),
+                Op::Binary(i, k, l, r) => {
+                    if let (Some(x), Some(y)) = (constants[*l], constants[*r])
+                        && let Ok(v) = calc(k, x, y)
+                    {
+                        constants[*i] = Some(v);
+                        *op = Op::Const(*i, v);
+                    }
+                }
+                _ => {}
+            }
+        }
+        units.push(unit);
+    }
+    let entry = units
+        .iter()
+        .position(|u| u.name == "main")
+        .ok_or("missing main")?;
+    if units[entry].arity != 0 || units[entry].ret != Ty::Int {
+        return Err("require main() -> int".into());
+    }
+    let mut reachable = BTreeSet::from([entry]);
+    for (i, u) in units.iter().enumerate().rev() {
+        if !reachable.contains(&i) {
+            warnings.push(format!("unreachable gate {}", u.name));
+            continue;
+        }
+        for op in &u.code {
+            if let Op::Call(_, j, _) = op {
+                reachable.insert(*j);
+            }
+        }
+    }
+    Ok(Program {
+        units,
+        entry,
+        warnings,
+    })
+}
