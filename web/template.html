@@ -8,87 +8,104 @@
       name="description"
       content="Write and run STARGATE in your browser. A research language for explicit state transitions and executable contracts."
     />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="__MARK__" />
     <style>
       :root {
         color-scheme: dark;
-        --bg: #080808;
-        --ink: #f4f4f1;
-        --line: #303030;
-        --mute: #aaa;
-        --grid: #151515;
-        --surface: #101010;
-        --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+        --bg: #050505;
+        --fg: #f6f6f3;
+        --muted: #aaa;
+        --border: #303030;
+        --panel: #0d0d0d;
+        --grid: #111;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       }
       :root.light {
         color-scheme: light;
-        --bg: #fafaf7;
-        --ink: #111;
-        --line: #ccc;
-        --mute: #555;
-        --grid: #eee;
-        --surface: #fff;
+        --bg: #fafaf8;
+        --fg: #090909;
+        --muted: #555;
+        --border: #ccc;
+        --panel: white;
+        --grid: #ededeb;
+      }
+      .light img {
+        filter: invert(1);
       }
       * {
         box-sizing: border-box;
       }
       body {
         margin: 0;
-        color: var(--ink);
+        color: var(--fg);
         background: var(--bg);
         font:
-          16px/1.55 Arial,
-          Helvetica,
+          16px/1.55 "Helvetica Neue",
+          Arial,
           sans-serif;
-      }
-      body:before {
-        content: "";
-        position: fixed;
-        inset: 0;
-        z-index: -1;
-        background-size: 48px 48px;
-        background-image:
-          linear-gradient(var(--grid) 1px, transparent 1px),
-          linear-gradient(90deg, var(--grid) 1px, transparent 1px);
       }
       main,
       header,
       footer {
-        width: min(1160px, 90%);
+        width: min(89%, 1280px);
         margin: auto;
       }
       header,
       nav,
       footer,
       .bar,
-      .actions {
+      .actions,
+      .brand,
+      .links,
+      .heading {
         display: flex;
         align-items: center;
+        gap: 24px;
+      }
+      header,
+      footer,
+      .bar,
+      .heading {
         justify-content: space-between;
-        gap: 16px;
       }
       header {
-        height: 78px;
-        border-bottom: 1px solid var(--line);
+        height: 92px;
+        border-bottom: 1px solid var(--border);
       }
       nav {
-        gap: 26px;
+        gap: 32px;
       }
       a,
       button,
       select,
       input {
-        font: inherit;
-        color: inherit;
-        text-decoration: none;
         min-height: 44px;
         display: inline-flex;
         align-items: center;
+        color: inherit;
+        font: inherit;
+        text-decoration: none;
         border-radius: 0;
       }
       a:hover {
         text-decoration: underline;
         text-underline-offset: 5px;
+      }
+      .brand {
+        gap: 11px;
+      }
+      .brand img:first-child {
+        width: 34px;
+      }
+      .brand img:nth-child(2) {
+        width: 98px;
+      }
+      .brand span {
+        border-left: 1px solid var(--border);
+        padding-left: 12px;
+        letter-spacing: 0.14em;
+        color: var(--muted);
+        font: 13px var(--mono);
       }
       button,
       select {
@@ -98,67 +115,90 @@
       input,
       select {
         background: var(--bg);
-        border: 1px solid var(--line);
-        padding: 0 14px;
+        border: 1px solid var(--border);
+        padding: 0 15px;
       }
       button:hover,
       select:hover {
-        border-color: var(--ink);
+        border-color: var(--fg);
       }
       :focus-visible {
-        outline: 2px solid var(--ink);
+        outline: 2px solid var(--fg);
         outline-offset: 3px;
       }
-      header,
-      footer,
-      .meta,
+      nav,
+      .links,
       .bar,
+      footer,
       .actions,
+      pre,
+      small,
       output,
-      pre {
-        font: 12px/1.5 var(--mono);
+      .meta {
+        font: 13px/1.6 var(--mono);
       }
       .meta,
-      header strong {
-        letter-spacing: 0.12em;
+      footer,
+      small,
+      p {
+        color: var(--muted);
+      }
+      .meta {
+        font-size: 12px;
         text-transform: uppercase;
-      }
-      header strong {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-      header strong:before {
-        content: "";
-        width: 22px;
-        height: 22px;
-        border: 2px solid;
-        transform: rotate(45deg) scale(0.72);
-        box-shadow:
-          inset 0 0 0 5px var(--bg),
-          inset 0 0 0 7px currentColor;
+        letter-spacing: 0.12em;
       }
       #theme {
-        font-size: 20px;
-        border: 0;
-        background: none;
-        padding: 0;
+        font: 23px Arial;
         width: 44px;
+        padding: 0;
         justify-content: center;
+        background: none;
+        border: 0;
       }
       .hero {
         display: grid;
-        grid-template-columns: 57% 43%;
-        align-items: center;
-        min-height: clamp(390px, 39vw, 520px);
-        padding: 42px 0;
+        grid-template-columns: 58% 42%;
         position: relative;
+        align-items: center;
+        padding: clamp(48px, 6vw, 98px) 0;
       }
-      .meta,
-      p,
-      footer,
-      nav {
-        color: var(--mute);
+      .hero > div {
+        z-index: 1;
+      }
+      .art {
+        margin: 0;
+        position: relative;
+        display: grid;
+        place-items: center;
+        background-image:
+          linear-gradient(var(--grid) 1px, transparent 1px),
+          linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+        background-size: 48px 48px;
+        background-position: center;
+        aspect-ratio: 1.13;
+      }
+      .art img {
+        width: 84%;
+        max-height: 96%;
+        position: absolute;
+        object-fit: contain;
+      }
+      .art:before,
+      .art:after {
+        content: "+";
+        position: absolute;
+        line-height: 1;
+        color: var(--muted);
+        font: 18px var(--mono);
+      }
+      .art:before {
+        left: 0;
+        top: 0;
+      }
+      .art:after {
+        bottom: 0;
+        right: 0;
       }
       h1,
       h2,
@@ -167,73 +207,114 @@
         margin: 0;
       }
       h1 {
-        font: 600 clamp(58px, 9.2vw, 119px) / 1 Arial;
-        letter-spacing: -0.084em;
-        margin: 22px 0 18px -0.055em;
+        font-size: clamp(57px, 9.4vw, 134px);
+        line-height: 1;
+        letter-spacing: -0.046em;
+        font-weight: 500;
+        margin: 26px 0 24px -0.055em;
       }
       .hero p {
-        font-size: clamp(17px, 1.65vw, 22px);
-        max-width: 490px;
+        font-size: clamp(18px, 1.7vw, 24px);
         line-height: 1.4;
+        max-width: 22em;
         letter-spacing: -0.025em;
       }
       .hero p b {
-        color: var(--ink);
+        color: var(--fg);
         font-weight: 400;
       }
-      .hero a {
-        font: 14px var(--mono);
-        margin-top: 22px;
-        border-bottom: 1px solid var(--mute);
-        gap: 30px;
+      .links {
+        margin-top: 36px;
       }
-      #orbit {
-        width: 100%;
-        max-height: 400px;
+      .primary,
+      #run {
+        background: var(--fg);
+        color: var(--bg);
+        gap: 34px;
+        padding: 0 20px;
+        font-weight: 600;
+        min-height: 48px;
       }
-      .bar {
-        min-height: 68px;
-        border-bottom: 1px solid var(--line);
-        padding: 10px 20px;
-        flex-wrap: wrap;
+      .primary:hover,
+      #run:hover {
+        opacity: 0.84;
+        text-decoration: none;
       }
-      .bar .meta {
-        color: var(--ink);
+      .heading {
+        padding: 25px 0;
+        border-top: 1px solid var(--border);
+      }
+      .heading h2 {
+        font: 400 26px Arial;
+        letter-spacing: -0.045em;
       }
       .console {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        scroll-margin-top: 20px;
+        scroll-margin-top: 14px;
+      }
+      .bar,
+      .workspace {
+        background: var(--panel);
+        border: 1px solid var(--border);
+      }
+      .bar {
+        padding: 9px 20px;
+        border-bottom: 0;
+        gap: 8px;
+      }
+      .bar select {
+        padding: 0 8px;
       }
       .workspace {
         display: grid;
         grid-template-columns: 65% 35%;
       }
+      .editor {
+        position: relative;
+        overflow: hidden;
+      }
       textarea {
-        width: 100%;
-        background: transparent;
-        color: var(--ink);
         display: block;
-        padding: 26px;
-        border: 0;
+        width: 100%;
         resize: vertical;
-        min-height: 340px;
-        font: 15px/1.6 var(--mono);
-        tab-size: 4;
+        padding: 24px 16px 24px 62px;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        min-height: 365px;
         outline-offset: -3px !important;
+        white-space: pre;
+        overflow: auto;
+      }
+      textarea,
+      #numbers {
+        font: 15px/1.65 var(--mono);
+        tab-size: 4;
+      }
+      #numbers {
+        position: absolute;
+        pointer-events: none;
+        text-align: right;
+        white-space: pre;
+        color: var(--muted);
+        left: 0;
+        top: 24px;
+        width: 40px;
+        bottom: 24px;
+        overflow: hidden;
+        background: var(--panel);
       }
       aside {
-        border-left: 1px solid var(--line);
-        padding: 25px;
+        padding: 24px;
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 15px;
+        border-left: 1px solid var(--border);
         background: var(--bg);
       }
       input {
         width: 100%;
+        margin-top: 9px;
         font: 16px var(--mono);
-        margin-top: 7px;
       }
       .actions {
         gap: 8px;
@@ -242,158 +323,231 @@
         justify-content: center;
       }
       #run {
-        background: var(--ink);
-        color: var(--bg);
-        font-weight: bold;
         flex: 1;
+        padding: 0 8px;
       }
       #run:disabled {
         opacity: 0.6;
       }
+      #status {
+        border-top: 1px solid var(--border);
+        padding-top: 19px;
+        margin-top: 10px;
+      }
       output {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-        font-size: 15px;
+        font-size: 16px;
       }
       output[data-state="ok"] {
-        font-size: clamp(22px, 3vw, 38px);
-        letter-spacing: -0.05em;
-      }
-      aside .meta:nth-of-type(1) {
-        margin-top: 10px;
+        font-size: clamp(24px, 3vw, 42px);
+        letter-spacing: -0.055em;
       }
       small {
-        color: var(--mute);
-        font: 12px/1.6 var(--mono);
         margin-top: auto;
+        font-size: 12px;
       }
-      .guide {
-        padding: 86px 0 66px;
+      .guide,
+      .install {
+        padding: 80px 0;
       }
-      h2 {
-        font-size: clamp(32px, 4vw, 58px);
+      .guide h2,
+      .install h2 {
+        font-weight: 400;
+        font-size: clamp(36px, 4.7vw, 66px);
+        line-height: 1.05;
         letter-spacing: -0.06em;
-        line-height: 1.1;
-        font-weight: 500;
-        margin: 16px 0 32px;
+        margin: 18px 0 32px;
       }
       .steps {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 36px;
+        gap: 42px;
       }
       .steps article {
-        border-top: 1px solid var(--line);
-        padding: 20px 0;
+        border-top: 1px solid var(--border);
+        padding: 22px 0 34px;
       }
       .steps h3 {
-        font: 18px var(--mono);
-        margin-bottom: 12px;
+        font: 21px var(--mono);
+        margin-bottom: 15px;
       }
       .install {
-        border-top: 1px solid var(--line);
-        padding: 45px 0 70px;
+        border-top: 1px solid var(--border);
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 20px;
+        grid-template-columns: 44% 1fr;
+        gap: 5%;
       }
       .install p {
-        max-width: 460px;
+        max-width: 420px;
       }
       pre {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-        padding: 22px;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        font-size: 14px;
-        line-height: 2;
+        min-width: 0;
         align-self: center;
+        line-height: 2;
+        padding: 24px;
+        border: 1px solid var(--border);
+        background: var(--panel);
       }
       footer {
-        padding: 20px 0 40px;
-        border-top: 1px solid var(--line);
+        border-top: 1px solid var(--border);
+        padding: 24px 0 40px;
         flex-wrap: wrap;
       }
-      footer a {
-        color: var(--ink);
+      footer img {
+        width: 105px;
       }
-      @media (max-width: 760px) {
+      @media (max-width: 900px) {
+        nav {
+          gap: 14px;
+        }
+        .actions {
+          flex-wrap: wrap;
+        }
+        .workspace {
+          grid-template-columns: 60% 40%;
+        }
+        .hero p {
+          max-width: 90%;
+        }
+        .links {
+          gap: 15px;
+        }
+        .primary {
+          gap: 15px;
+          padding: 0 14px;
+        }
+      }
+      @media (max-width: 740px) {
         header {
-          height: 64px;
+          height: 68px;
+        }
+        nav a:not(:last-of-type) {
+          display: none;
+        }
+        .brand {
+          gap: 7px;
+        }
+        .brand img:first-child {
+          width: 26px;
+        }
+        .brand img:nth-child(2) {
+          width: 76px;
+        }
+        .brand span {
+          padding-left: 8px;
+          font-size: 12px;
         }
         nav {
-          gap: 12px;
-        }
-        nav a:first-child {
-          display: none;
+          gap: 6px;
+          margin-right: -10px;
         }
         .hero,
         .workspace,
-        .install,
-        .steps {
-          grid-template-columns: 1fr;
+        .steps,
+        .install {
+          grid-template-columns: minmax(0, 1fr);
         }
         .hero {
-          padding: 48px 0 24px;
-          min-height: 0;
+          padding: 28px 0 39px;
+          gap: 26px;
+        }
+        .art {
+          grid-row: 1;
+          aspect-ratio: auto;
+          height: clamp(155px, 46vw, 245px);
+          width: 100%;
+        }
+        .art img {
+          height: 96%;
         }
         h1 {
-          font-size: 15.7vw;
+          font-size: 15.9vw;
+          margin: 13px 0 16px;
         }
         .hero p {
-          max-width: 340px;
+          max-width: 100%;
+          font-size: 18px;
         }
-        #orbit {
-          height: 190px;
-          margin: 8px auto 0;
+        .links {
+          margin-top: 24px;
+          gap: 20px;
+        }
+        .heading {
+          padding: 17px 0;
+        }
+        .heading h2 {
+          font-size: 23px;
         }
         .bar {
-          padding: 10px 14px;
-          gap: 8px;
+          padding: 8px 12px;
         }
         .bar select {
-          max-width: 58%;
-          padding: 0 6px;
+          max-width: 62%;
+        }
+        .bar .meta {
+          font-size: 12px;
+          letter-spacing: 0.02em;
+        }
+        textarea,
+        #numbers {
+          font-size: 14px;
         }
         textarea {
-          padding: 16px;
-          font-size: 14px;
-          min-height: 280px;
+          min-height: 275px;
+          padding: 24px 8px 24px 40px;
+        }
+        #numbers {
+          width: 28px;
         }
         aside {
           border-left: 0;
-          border-top: 1px solid var(--line);
-          padding: 18px;
+          border-top: 1px solid var(--border);
+          padding: 17px;
           gap: 10px;
         }
         .steps {
-          gap: 10px;
+          gap: 0;
         }
-        .guide {
-          padding: 54px 0 32px;
+        .steps article {
+          padding: 16px 0 25px;
+        }
+        .guide,
+        .install {
+          padding: 45px 0;
+        }
+        .install {
+          gap: 24px;
         }
         pre {
           margin: 0;
-        }
-        .install {
-          padding-bottom: 45px;
-        }
-        header strong {
-          letter-spacing: 0.06em;
-          gap: 6px;
+          padding: 16px;
         }
         footer {
           gap: 8px;
+          font-size: 12px;
+        }
+        footer img {
+          width: 80px;
+        }
+        .links a {
+          font-size: 12px;
         }
       }
     </style>
   </head>
-  <body>
+  <body id="top">
     <header>
-      <strong>Infyed Labs</strong>
+      <a href="#top" class="brand" aria-label="Infyed Labs home"
+        ><img src="__MARK__" alt="" /><img src="__WORD__" alt="INFYED" /><span
+          >LABS</span
+        ></a
+      >
       <nav>
-        <a href="#guide">Language</a><a href="#install">Install</a
+        <a href="#play">Playground</a><a href="#guide">Language</a
+        ><a href="#install">Install</a
         ><a href="https://github.com/surnameburnerac-ship-it/STARGATE"
           >GitHub ↗</a
         ><button id="theme" aria-label="Switch to light theme">☼</button>
@@ -402,26 +556,29 @@
     <main>
       <section class="hero">
         <div>
-          <div class="meta">Research compiler &nbsp; / &nbsp; 0.1.0</div>
+          <div class="meta">Programming language &nbsp; / &nbsp; v0.1.0</div>
           <h1>STARGATE</h1>
           <p>
-            <b>The architecture of correctness.</b><br />Write the next state
-            and the rules it must satisfy. STARGATE checks those rules as your
-            program runs.
+            <b>The architecture of correctness.</b><br />Define what must stay
+            true. STARGATE checks each step as your program runs.
           </p>
-          <a href="#play">Try the compiler <span>↓</span></a>
+          <div class="links">
+            <a class="primary" href="#play">Try STARGATE <span>↓</span></a
+            ><a
+              href="https://github.com/surnameburnerac-ship-it/STARGATE/blob/main/SPEC.md"
+              >Read the spec ↗</a
+            >
+          </div>
         </div>
-        <svg
-          id="orbit"
-          aria-hidden="true"
-          viewBox="0 0 460 380"
-          fill="none"
-          stroke="currentColor"
-        ></svg>
+        <figure class="art"><img src="__PRINT__" alt="" /></figure>
       </section>
       <section id="play" class="console" aria-label="Playground">
+        <div class="heading">
+          <h2>Playground</h2>
+          <span class="meta">Local · WASM</span>
+        </div>
         <div class="bar">
-          <strong class="meta">Playground</strong
+          <strong class="meta">Source .sg</strong
           ><select id="sample" aria-label="Example program">
             <option value="gcd">gcd.sg · Euclid</option>
             <option value="root">root.sg · Square root</option>
@@ -430,14 +587,17 @@
           </select>
         </div>
         <div class="workspace">
-          <textarea
-            id="source"
-            aria-label="STARGATE source"
-            spellcheck="false"
-            autocapitalize="off"
-            autocomplete="off"
-            rows="13"
-          ></textarea>
+          <div class="editor">
+            <div id="numbers" aria-hidden="true"></div>
+            <textarea
+              id="source"
+              aria-label="STARGATE source"
+              spellcheck="false"
+              autocapitalize="off"
+              autocomplete="off"
+              rows="13"
+            ></textarea>
+          </div>
           <aside>
             <label class="meta"
               >Input grant · optional<input
@@ -509,7 +669,7 @@ cargo build --release --locked --offline
       </section>
     </main>
     <footer>
-      <span>INFYED LABS / STARGATE</span
+      <span><img src="__WORD__" alt="INFYED" /></span
       ><a
         href="https://github.com/surnameburnerac-ship-it/STARGATE/blob/main/SPEC.md"
         >Specification ↗</a
@@ -519,22 +679,6 @@ cargo build --release --locked --offline
       const $ = (id) => document.getElementById(id),
         samples = __SAMPLES__,
         bytes = "__WASM__";
-      const svg = $("orbit");
-      for (let i = 0; i < 66; i++) {
-        const t = i / 65,
-          e = document.createElementNS(svg.namespaceURI, "ellipse");
-        for (const [attr, val] of Object.entries({
-          cx: 230 + 47 * Math.sin(t * 6.283),
-          cy: 190 + 24 * Math.cos(t * 6.283),
-          rx: 146 - 79 * t,
-          ry: 166 - 70 * t,
-          transform: `rotate(${t * 152 - 38} 230 190)`,
-          opacity: 0.18 + 0.67 * t,
-          "stroke-width": 0.85,
-        }))
-          e.setAttribute(attr, val);
-        svg.append(e);
-      }
       function theme(light) {
         document.documentElement.classList.toggle("light", light);
         $("theme").textContent = light ? "◐" : "☼";
@@ -575,7 +719,18 @@ cargo build --release --locked --offline
         }[state];
         $("out").textContent = message;
       }
+      function lines() {
+        $("numbers").textContent = Array.from(
+          { length: source.value.split("\n").length },
+          (_, i) => i + 1,
+        ).join("\n");
+        $("numbers").scrollTop = source.scrollTop;
+      }
+      source.onscroll = () => {
+        $("numbers").scrollTop = source.scrollTop;
+      };
       function idle() {
+        lines();
         show("idle", "Ready to run.");
       }
       function load() {

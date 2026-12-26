@@ -48,6 +48,11 @@ const page = readFileSync("web/template.html", "utf8")
   .replace("__SAMPLES__", () =>
     JSON.stringify(samples).replaceAll("<", "\\u003c"),
   )
+  .replace(
+    /__(MARK|WORD|PRINT)__/g,
+    (_, key) =>
+      `data:image/png;base64,${readFileSync(`web/${key.toLowerCase()}.png`).toString("base64")}`,
+  )
   .replace("__WASM__", wasm.toString("base64"));
 writeFileSync("dist/index.html", page);
 console.log(`Wasm ${wasm.length} bytes, page ${Buffer.byteLength(page)} bytes`);
