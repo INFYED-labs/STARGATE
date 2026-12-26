@@ -29,7 +29,7 @@ gate main() -> int {
 Tested on Apple Silicon macOS with Rust/Cargo 1.100.0 and Apple Clang 21.0.0. Use a recent stable Rust with edition 2024 support. No third-party Cargo dependencies. Native builds and the full test suite require `/usr/bin/clang` (Xcode Command Line Tools on macOS).
 
 ```sh
-git clone https://github.com/surnameburnerac-ship-it/STARGATE.git
+git clone https://github.com/INFYED-labs/STARGATE.git
 cd STARGATE
 cargo build --release --offline --locked
 ./target/release/stargate run examples/gcd.sg  # 21
