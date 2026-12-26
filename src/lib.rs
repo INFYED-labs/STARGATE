@@ -1,25 +1,30 @@
 #![forbid(unsafe_code)]
 mod agent;
+mod bytes;
 mod front;
 pub use agent::{inspect, propose};
 mod native;
-pub use native::llvm;
+pub use native::{llvm, llvm_cli};
 mod lower;
 mod vm;
 pub use lower::compile;
-pub use vm::{execute, sweep};
+pub use vm::{Output, evaluate, execute, sweep};
+pub const DATA_LIMIT: usize = 65536;
 type Res<T> = Result<T, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ty {
     Int,
     Bit,
     Parcel,
+    Bytes,
 }
 type Slot = usize;
 #[derive(Debug)]
 enum Op {
     Const(Slot, i64),
     Input(Slot),
+    Literal(Slot, Vec<u8>),
+    Bytes(Slot, bytes::Fn, Vec<Slot>),
     Move(Slot, Slot),
     Binary(Slot, String, Slot, Slot),
     Call(Slot, usize, Vec<Slot>),
@@ -38,6 +43,7 @@ struct Unit {
     locals: Vec<Slot>,
     ret: Ty,
     input: bool,
+    data: bool,
     code: Vec<Op>,
     header: usize,
 }
@@ -46,6 +52,11 @@ pub struct Program {
     units: Vec<Unit>,
     entry: usize,
     pub warnings: Vec<String>,
+}
+impl Program {
+    pub fn needs_data(&self) -> bool {
+        self.units[self.entry].data
+    }
 }
 fn calc(op: &str, x: i64, y: i64) -> Res<i64> {
     let value = match op {

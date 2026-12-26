@@ -97,7 +97,11 @@ impl Emitter {
             line!("b{pc}:");
             match op {
                 Op::Const(i, n) => self.store(*i, n),
-                Op::Input(_) => unreachable!(),
+                Op::Input(i) => {
+                    let v = self.temp("load i64, ptr @grant".into());
+                    self.store(*i, v)
+                }
+                Op::Literal(..) | Op::Bytes(..) => unreachable!(),
                 Op::Move(i, j) => {
                     let v = self.load(*j);
                     self.store(*i, v)
@@ -169,13 +173,31 @@ impl Emitter {
 }
 pub fn llvm(p: &Program) -> Res<String> {
     if p.units.iter().any(|u| u.input) {
-        return Err("native profile excludes ! input".into());
+        return Err("pure LLVM profile excludes ! input".into());
     }
+    llvm_cli(p)
+}
+pub fn llvm_cli(p: &Program) -> Res<String> {
+    if p.units
+        .iter()
+        .any(|u| u.data || u.ret == Ty::Bytes || u.types.contains(&Ty::Bytes))
+    {
+        return Err("bytes require the VM or playground; use run".into());
+    }
+
     let mut e = Emitter::default();
     e.out.push_str(PRELUDE);
+    if p.units.iter().any(|u| u.input) {
+        e.out.push_str(include_str!("argv.ll"))
+    }
+    let init = if p.units[p.entry].input {
+        "call void @read_grant(i32 %argc, ptr %argv)"
+    } else {
+        ""
+    };
     for (i, u) in p.units.iter().enumerate() {
         e.gate(i, u)
     }
-    writeln!(e.out,"define i32 @main() {{\n  %r = call i64 @g{}()\n  call i32 (ptr, ...) @printf(ptr @fmt, i64 %r)\n  ret i32 0\n}}",p.entry).expect("string write");
+    writeln!(e.out,"define i32 @main(i32 %argc, ptr %argv) {{\n  {init}\n  %r = call i64 @g{}()\n  call i32 (ptr, ...) @printf(ptr @fmt, i64 %r)\n  ret i32 0\n}}",p.entry).expect("string write");
     Ok(e.out)
 }

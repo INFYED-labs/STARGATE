@@ -2,7 +2,7 @@
 
 **A research programming language for explicit state transitions and executable contracts.**
 
-Infyed Labs · 0.1.0 · Experimental · `.sg`
+Infyed Labs · 0.2.0-rc.1 · Experimental · `.sg`
 
 STARGATE programs describe what must hold on entry, after each state transition and before returning a value. A handwritten Rust frontend checks types, ownership and declared effects, then lowers programs to a typed slot IR shared by an interpreter and an LLVM backend.
 
@@ -37,9 +37,20 @@ cargo build --release --offline --locked
 
 ## Scope
 
-- **Available:** integers, bits, linear parcels, immutable bindings, calls to earlier gates, guarded transitions, bounded execution, input grants, diagnostics, agent proposals and native compilation for pure modules.
-- **Not available:** collections, strings, imports, arbitrary recursion, guest file/network access, threads, self-hosting or a proof checker. This is not a production sandbox.
+- **Available:** integers, bits, linear parcels, immutable bindings, calls to earlier gates, guarded transitions, bounded execution, integer and byte grants, checked byte slices, decimal conversion, diagnostics, agent proposals and native compilation of numeric programs with optional integer input.
+- **Not available:** general arrays, Unicode string operations, imports, arbitrary recursion, guest file/network access, threads, self-hosting or a proof checker. This is not a production sandbox.
 - **Browser:** [build the playground](web/README.md) from the same Rust frontend and VM. The browser does not invoke Clang.
+
+## Process text or a small file
+
+```sh
+sg=./target/release/stargate
+$sg run examples/calculator.sg --text '-36*7'  # Result: -252
+$sg run examples/lines.sg --data README.md     # compare with wc -l README.md
+bin=$($sg build examples/root.sg) && "$bin" 144  # 12
+```
+
+The calculator accepts one binary integer operation, not a complete expression grammar. `--data` passes a read-only snapshot of at most 65,536 bytes; guest code cannot open paths. For bytes use the VM or browser, not `build`. New built-in function names can conflict with older gate names. See [the language spec](SPEC.md) for limits.
 
 ## Run from the project root
 
@@ -59,7 +70,7 @@ $sg propose examples/series.sg main.count '12'  # intentional rejection
 bin=$($sg build examples/gcd.sg) && file "$bin" && "$bin"
 ```
 
-`build` leaves program.ll and program in a new sg-build-PID directory. Requires /usr/bin/clang, host libc and linker. Pure modules only. Native process: result on stdout, exit 0. Exits 21 arithmetic, 22 fuel unknown, 23 enter, 24 hold, 25 leave, 26 explicit failure (numeric payload on stdout). Always check status before reading a number. Interpreter reports failures on stderr with exit 1. Native and VM error presentation differs.
+`build` leaves program.ll and program in a new sg-build-PID directory. Requires /usr/bin/clang, host libc and linker. No byte operations. For `main` with `! input`, supply one signed decimal argument at runtime. Missing, invalid and overflowing arguments exit 27. Native process: result on stdout, exit 0. Exits 21 arithmetic, 22 fuel unknown, 23 enter, 24 hold, 25 leave, 26 explicit failure (numeric payload on stdout). Always check status before reading a number. Interpreter reports failures on stderr with exit 1. Native and VM error presentation differs.
 
 ## Follow a program through the compiler
 

@@ -3,6 +3,7 @@ use crate::{Res, Ty};
 #[derive(Debug)]
 pub enum Expr {
     Num(i64),
+    Literal(Vec<u8>),
     Bit(bool),
     Name(String),
     Call(String, Vec<Expr>),
@@ -18,6 +19,7 @@ pub struct Gate {
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
     pub input: bool,
+    pub data: bool,
     pub enter: Option<Expr>,
     pub hold: Option<Expr>,
     pub leave: Option<Expr>,
@@ -38,6 +40,24 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
         let c = b[i];
         i += 1;
         match c {
+            b'"' => {
+                while i < b.len() && b[i] != b'"' {
+                    if !(32..=126).contains(&b[i]) {
+                        return Err(format!("byte {i}: non-printable literal"));
+                    }
+                    if b[i] == b'\\' {
+                        i += 1;
+                        if !matches!(b.get(i), Some(b'\\' | b'"' | b'n' | b't' | b'r')) {
+                            return Err(format!("byte {i}: bad escape"));
+                        }
+                    }
+                    i += 1;
+                }
+                if i == b.len() {
+                    return Err(format!("byte {start}: unclosed literal"));
+                }
+                i += 1;
+            }
             b'#' => {
                 while i < b.len() && b[i] != b'\n' {
                     i += 1
@@ -65,7 +85,7 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
             _ if b"(){}:;,!_+-*/%<>".contains(&c) => (),
             _ => return Err(format!("byte {start}: invalid character")),
         }
-        if i - start > 80 || tokens.len() >= 8192 {
+        if i - start > (if c == b'"' { 4096 } else { 80 }) || tokens.len() >= 8192 {
             return Err(format!("byte {start}: token limit"));
         }
         tokens.push((&s[start..i], start));
@@ -129,6 +149,7 @@ impl<'a> Parser<'a> {
             "int" => Ty::Int,
             "bit" => Ty::Bit,
             "parcel" => Ty::Parcel,
+            "bytes" => Ty::Bytes,
             _ => return Err("expected type".into()),
         };
         self.i += 1;
@@ -169,6 +190,24 @@ impl<'a> Parser<'a> {
                 let b = self.peek() == "true";
                 self.i += 1;
                 Expr::Bit(b)
+            }
+            s if s.starts_with('"') => {
+                self.i += 1;
+                let mut v = Vec::new();
+                let mut it = s[1..s.len() - 1].bytes();
+                while let Some(c) = it.next() {
+                    v.push(if c == b'\\' {
+                        match it.next().ok_or("bad escape")? {
+                            b'n' => 10,
+                            b't' => 9,
+                            b'r' => 13,
+                            d => d,
+                        }
+                    } else {
+                        c
+                    })
+                }
+                Expr::Literal(v)
             }
             s if s.starts_with(|c: char| c.is_ascii_digit()) => Expr::Num(self.number()?),
             s => {
@@ -235,9 +274,16 @@ impl<'a> Parser<'a> {
         }
         self.need("->")?;
         let ret = self.ty()?;
-        let input = self.eat("!");
-        if input {
-            self.need("input")?
+        let mut input = false;
+        let mut data = false;
+        while self.eat("!") {
+            if self.eat("input") && !input {
+                input = true
+            } else if self.eat("data") && !data {
+                data = true
+            } else {
+                return Err("expected unique ! input or ! data".into());
+            }
         }
         let enter = self.clause("enter")?;
         let hold = self.clause("hold")?;
@@ -282,6 +328,7 @@ impl<'a> Parser<'a> {
             params,
             ret,
             input,
+            data,
             enter,
             hold,
             leave,

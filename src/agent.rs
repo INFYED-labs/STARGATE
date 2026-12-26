@@ -35,7 +35,7 @@ pub fn inspect(s: &str) -> Res<String> {
             .collect::<Vec<_>>()
             .join(",");
         let clauses = [&g.enter, &g.hold, &g.leave].map(|x| format!("{x:?}"));
-        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,clauses[0],clauses[1],clauses[2],nodes.join(",")));
+        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"data":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,u.data,clauses[0],clauses[1],clauses[2],nodes.join(",")));
     }
     Ok(format!(r#"{{"protocol":1,"gates":[{}]}}"#, rows.join(",")))
 }
@@ -61,7 +61,7 @@ pub fn propose(s: &str, id: &str, expr: &str) -> Res<String> {
                 if types(&original.units[j]) != types(&p.units[j]) {
                     return Err("protected: binding types changed".into());
                 }
-                execute(&p, None, 100000)?;
+                evaluate(&p, None, None, 100000)?;
                 return Ok(candidate);
             }
         }

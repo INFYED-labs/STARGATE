@@ -1,4 +1,4 @@
-# 0.1 local milestone record
+# Historical 0.1 local milestone record (before the 0.2 candidate)
 
 ## 0 — invention and design
 Three candidates, sources and decisions: RESEARCH.md and SPEC.md. Small swap and notation probes in research/. The transition design did not beat saved temporaries on correctness. The side-table fault is avoidable in both designs. The notation chosen was not the shortest. No comprehension, ambiguity-frequency or model-generation experiment. Original work here is the specific grammar, typed transition representation, exact-use enforcement at each arm, and edit boundary implemented for this project. Prior concepts include guarded commands, state machines, simultaneous updates, linear typing, checked arithmetic, contracts, capabilities and LLVM SSA. No evidence of worldwide uniqueness. No external codebase was used as the frontend. Research is preliminary; not a literature or intellectual-property clearance.

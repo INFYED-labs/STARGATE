@@ -6,13 +6,20 @@ assert(html.includes(wasm.toString("base64")));
 assert(!html.includes("__SAMPLES__"));
 const module = new WebAssembly.Module(wasm);
 assert.deepEqual(WebAssembly.Module.imports(module), []);
-function run(text, input) {
+function run(text, input, data) {
   const x = new WebAssembly.Instance(module).exports;
   const src = Buffer.from(text);
   const ptr = x.sg_buffer();
   new Uint8Array(x.memory.buffer, ptr, src.length).set(src);
-  const n = x.sg_run(src.length, Number(input !== undefined), input ?? 0n);
-  return [n > 0, Buffer.from(x.memory.buffer, ptr, Math.abs(n)).toString()];
+  const args = [src.length, Number(input !== undefined), input ?? 0n];
+  let n;
+  if (data === undefined) n = x.sg_run(...args);
+  else {
+    const b = Buffer.from(data);
+    new Uint8Array(x.memory.buffer, ptr + src.length, b.length).set(b);
+    n = x.sg_text(...args, b.length);
+  }
+  return [n >= 0, Buffer.from(x.memory.buffer, ptr, Math.abs(n)).toString()];
 }
 const example = (k) => readFileSync(`examples/${k}.sg`, "utf8");
 for (const [name, input, expected] of [
@@ -29,4 +36,12 @@ assert.deepEqual(run(example("series").replace("60000", "12")), [
 ]);
 assert.deepEqual(run("gate main()->int{_=>give 17*3;}"), [true, "51"]);
 assert.equal(run("gate main()->int{_=>give false;}")[0], false);
+assert.deepEqual(run(example("calculator"), undefined, "-3*9"), [
+  true,
+  "Result: -27",
+]);
+assert.deepEqual(run(example("lines"), undefined, "a\nb\n"), [true, "2"]);
+assert.deepEqual(run(example("lines"), undefined, ""), [true, "0"]);
+assert.deepEqual(run(example("lines")), [false, "denied: missing data grant"]);
+assert.deepEqual(run('gate main()->bytes{_=>give "";}'), [true, ""]);
 console.log("Wasm smoke checks passed");

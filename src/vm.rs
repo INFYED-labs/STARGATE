@@ -1,7 +1,38 @@
 use super::*;
 pub fn execute(p: &Program, input: Option<i64>, fuel: u64) -> Res<i64> {
-    let mut left = fuel;
-    call(p, p.entry, vec![], input, &mut left)
+    match evaluate(p, input, None, fuel)? {
+        Output::Number(n) => Ok(n),
+        _ => Err("bytes result requires evaluate".into()),
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum Output {
+    Number(i64),
+    Bytes(Vec<u8>),
+}
+pub fn evaluate(p: &Program, input: Option<i64>, data: Option<&[u8]>, fuel: u64) -> Res<Output> {
+    let mut budget = Budget {
+        fuel,
+        work: 16777216,
+    };
+    run(p, input, data, &mut budget)
+}
+struct Budget {
+    fuel: u64,
+    work: usize,
+}
+fn run(p: &Program, input: Option<i64>, data: Option<&[u8]>, budget: &mut Budget) -> Res<Output> {
+    let entry = &p.units[p.entry];
+    if entry.data && data.is_none() {
+        return Err("denied: missing data grant".into());
+    }
+    let mut arena = bytes::Arena::new(data)?;
+    let v = call(p, p.entry, vec![], input, budget, &mut arena)?;
+    if entry.ret == Ty::Bytes {
+        Ok(Output::Bytes(arena.get(v)?.to_vec()))
+    } else {
+        Ok(Output::Number(v))
+    }
 }
 /// One shared bound prevents multiplying the full fuel budget by the domain size.
 pub fn sweep(p: &Program, lo: i64, hi: i64) -> Res<u64> {
@@ -11,9 +42,12 @@ pub fn sweep(p: &Program, lo: i64, hi: i64) -> Res<u64> {
     if hi < lo || hi.abs_diff(lo) >= 10000 {
         return Err("expected 1..10000 inputs".into());
     }
-    let mut fuel = 1000000;
+    let mut budget = Budget {
+        fuel: 1000000,
+        work: 16777216,
+    };
     for n in lo..=hi {
-        call(p, p.entry, vec![], Some(n), &mut fuel).map_err(|e| format!("input {n}: {e}"))?;
+        run(p, Some(n), None, &mut budget).map_err(|e| format!("input {n}: {e}"))?;
     }
     Ok(hi.abs_diff(lo) + 1)
 }
@@ -22,7 +56,8 @@ fn call(
     id: usize,
     mut slots: Vec<i64>,
     input: Option<i64>,
-    fuel: &mut u64,
+    budget: &mut Budget,
+    arena: &mut bytes::Arena,
 ) -> Res<i64> {
     let u = &p.units[id];
     if u.input && input.is_none() {
@@ -35,19 +70,39 @@ fn call(
         let op = &u.code[pc];
         pc += 1;
         match op {
+            Op::Literal(i, v) => {
+                budget.work = budget
+                    .work
+                    .checked_sub(v.len() + 1)
+                    .ok_or("unknown: byte work budget exhausted")?;
+                slots[*i] = arena.push(v)?
+            }
+            Op::Bytes(i, f, args) => slots[*i] = arena.apply(*f, args, &slots, &mut budget.work)?,
             Op::Const(i, n) => slots[*i] = *n,
             Op::Move(i, j) => slots[*i] = slots[*j],
             Op::Input(i) => slots[*i] = input.ok_or("denied")?,
             Op::Binary(i, k, l, r) => slots[*i] = calc(k, slots[*l], slots[*r])?,
             Op::Call(i, j, v) => {
-                slots[*i] = call(p, *j, v.iter().map(|&k| slots[k]).collect(), input, fuel)?
+                slots[*i] = call(
+                    p,
+                    *j,
+                    v.iter().map(|&k| slots[k]).collect(),
+                    input,
+                    budget,
+                    arena,
+                )?
             }
             Op::Check(i, k) => {
                 if slots[*i] == 0 {
                     return Err(format!("{}: {k} violated", u.name));
                 }
             }
-            Op::Tick => *fuel = fuel.checked_sub(1).ok_or("unknown: fuel exhausted")?,
+            Op::Tick => {
+                budget.fuel = budget
+                    .fuel
+                    .checked_sub(1)
+                    .ok_or("unknown: fuel exhausted")?
+            }
             Op::Unless(i, to) => {
                 if slots[*i] == 0 {
                     pc = *to

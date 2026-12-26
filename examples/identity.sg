@@ -1,0 +1,3 @@
+gate main() -> int ! input {
+    _ => give input();
+}

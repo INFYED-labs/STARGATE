@@ -1,0 +1,12 @@
+# Count LF bytes, just like wc -l.
+gate count(s: bytes, i: int, total: int) -> int
+    hold i <= len(s)
+    leave result <= len(s) {
+    i == len(s) => give total;
+    at(s, i) == 10 => next(s, i + 1, total + 1);
+    _ => next(s, i + 1, total);
+}
+
+gate main() -> int ! data {
+    _ => give count(data(), 0, 0);
+}

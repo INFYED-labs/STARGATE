@@ -536,6 +536,35 @@
           font-size: 12px;
         }
       }
+      summary {
+        cursor: pointer;
+        min-height: 44px;
+        display: list-item;
+        padding: 12px 0;
+      }
+      #allowText {
+        width: 18px;
+        margin: 0 8px 0 0;
+        vertical-align: middle;
+      }
+      #payload {
+        min-height: 78px;
+        padding: 10px;
+        font-size: 16px;
+        border: 1px solid var(--border);
+        white-space: pre-wrap;
+      }
+      aside {
+        min-width: 0;
+      }
+      output[data-state="ok"] {
+        max-height: 235px;
+        overflow: auto;
+      }
+      #textSettings label {
+        display: block;
+        min-height: 44px;
+      }
     </style>
   </head>
   <body id="top">
@@ -556,7 +585,9 @@
     <main>
       <section class="hero">
         <div>
-          <div class="meta">Programming language &nbsp; / &nbsp; v0.1.0</div>
+          <div class="meta">
+            Programming language &nbsp; / &nbsp; v0.2.0-rc.1
+          </div>
           <h1>STARGATE</h1>
           <p>
             <b>The architecture of correctness.</b><br />Define what must stay
@@ -584,6 +615,8 @@
             <option value="root">root.sg · Square root</option>
             <option value="input">input.sg · Ownership</option>
             <option value="series">series.sg · Sum</option>
+            <option value="calculator">calculator.sg · Calculator</option>
+            <option value="lines">lines.sg · Line count</option>
           </select>
         </div>
         <div class="workspace">
@@ -606,6 +639,18 @@
                 inputmode="text"
                 autocomplete="off"
             /></label>
+            <details id="textSettings">
+              <summary class="meta">Text data · optional</summary>
+              <label
+                ><input type="checkbox" id="allowText" /> Grant text
+                access</label
+              ><textarea
+                id="payload"
+                aria-label="Text data"
+                placeholder="Enter text here"
+                rows="3"
+              ></textarea>
+            </details>
             <div class="actions">
               <button id="run">Run program</button
               ><button id="reset">Reset</button>
@@ -656,7 +701,7 @@
           <h2>Run it on your Mac.</h2>
           <p>
             Clone the repo with Git. Use Rust and Cargo for the CLI, and Apple
-            Clang for native builds of programs without input grants. Tested on
+            Clang for native builds of numeric programs. Tested on
             Apple Silicon.
           </p>
         </div>
@@ -734,14 +779,27 @@ cargo build --release --locked --offline
         show("idle", "Ready to run.");
       }
       function load() {
-        [source.value, grant.value] = drafts.get(current) ?? [
+        [
+          source.value,
+          grant.value,
+          $("payload").value,
+          $("allowText").checked,
+        ] = drafts.get(current) ?? [
           samples[current],
           { root: "81", input: "21" }[current] ?? "",
+          { calculator: "21*2", lines: "first\nsecond\n" }[current] ?? "",
+          ["calculator", "lines"].includes(current),
         ];
+        $("textSettings").open = $("allowText").checked;
         idle();
       }
       sample.onchange = () => {
-        drafts.set(current, [source.value, grant.value]);
+        drafts.set(current, [
+          source.value,
+          grant.value,
+          $("payload").value,
+          $("allowText").checked,
+        ]);
         current = sample.value;
         load();
       };
@@ -749,10 +807,14 @@ cargo build --release --locked --offline
         drafts.delete(current);
         load();
       };
-      source.oninput = grant.oninput = idle;
+      source.oninput =
+        grant.oninput =
+        $("payload").oninput =
+        $("allowText").onchange =
+          idle;
       load();
       function engine() {
-        onmessage = async ({ data: { bytes, text, input } }) => {
+        onmessage = async ({ data: { bytes, text, input, payload } }) => {
           try {
             const code = new TextEncoder().encode(text);
             if (code.length > 65536) throw Error("Source exceeds 65,536 bytes");
@@ -764,16 +826,24 @@ cargo build --release --locked --offline
             );
             const ptr = x.sg_buffer();
             new Uint8Array(x.memory.buffer, ptr, code.length).set(code);
-            const n = x.sg_run(
-              code.length,
-              Number(input !== null),
-              input ?? 0n,
-            );
+            const args = [code.length, Number(input !== null), input ?? 0n];
+            let n;
+            if (payload === null) n = x.sg_run(...args);
+            else {
+              const data = new TextEncoder().encode(payload);
+              if (data.length > 65536) throw Error("Data exceeds 65,536 bytes");
+              new Uint8Array(
+                x.memory.buffer,
+                ptr + code.length,
+                data.length,
+              ).set(data);
+              n = x.sg_text(...args, data.length);
+            }
             const msg = new TextDecoder().decode(
               new Uint8Array(x.memory.buffer, ptr, Math.abs(n)),
             );
             postMessage([
-              n > 0 ? "ok" : msg.startsWith("unknown:") ? "unknown" : "error",
+              n >= 0 ? "ok" : msg.startsWith("unknown:") ? "unknown" : "error",
               msg,
             ]);
           } catch (e) {
@@ -805,6 +875,8 @@ cargo build --release --locked --offline
           worker.onmessage = (e) => show(...e.data);
           worker.onerror = () =>
             show("unknown", "Browser blocked the compiler worker.");
+          if ($("allowText").checked && $("payload").value.length > 65536)
+            return show("error", "Data exceeds 65,536 bytes.");
           timer = setTimeout(
             () => show("unknown", "Execution timed out."),
             4000,
@@ -813,6 +885,7 @@ cargo build --release --locked --offline
             bytes,
             text: source.value,
             input: v ? BigInt(v) : null,
+            payload: $("allowText").checked ? $("payload").value : null,
           });
         } catch (e) {
           show("unknown", e.message);

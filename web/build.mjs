@@ -39,7 +39,7 @@ const wasm = readFileSync(`${out}/sg.wasm`);
 if (WebAssembly.Module.imports(new WebAssembly.Module(wasm)).length)
   throw Error("Unexpected host imports");
 const samples = Object.fromEntries(
-  ["gcd", "root", "input", "series"].map((k) => [
+  ["gcd", "root", "input", "series", "calculator", "lines"].map((k) => [
     k,
     readFileSync(`examples/${k}.sg`, "utf8"),
   ]),

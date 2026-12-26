@@ -49,6 +49,7 @@ impl Builder<'_> {
     }
     fn expr(&mut self, x: &Expr, pure: bool) -> Res<Slot> {
         let op = match x {
+            Expr::Literal(v) => Op::Literal(self.slot(Ty::Bytes)?, v.clone()),
             Expr::Num(n) => Op::Const(self.slot(Ty::Int)?, *n),
             Expr::Bit(b) => Op::Const(self.slot(Ty::Bit)?, i64::from(*b)),
             Expr::Name(n) => {
@@ -67,6 +68,16 @@ impl Builder<'_> {
                 let r = self.expr(b, pure)?;
                 let t = self.u.types[l];
                 self.expect(r, t)?;
+                if t == Ty::Bytes {
+                    let f = match k.as_str() {
+                        "==" => bytes::Fn::Equal,
+                        "!=" => bytes::Fn::Different,
+                        _ => return Err(format!("invalid {k} for bytes")),
+                    };
+                    let dst = self.slot(Ty::Bit)?;
+                    self.u.code.push(Op::Bytes(dst, f, vec![l, r]));
+                    return Ok(dst);
+                }
                 if t == Ty::Parcel || (t == Ty::Bit && !matches!(k.as_str(), "==" | "!=")) {
                     return Err(format!("invalid {k} for {t:?}"));
                 }
@@ -78,6 +89,23 @@ impl Builder<'_> {
                 Op::Binary(self.slot(out)?, k.clone(), l, r)
             }
             Expr::Call(n, xs) => {
+                if let Some((f, params, ret)) = bytes::signature(n) {
+                    if f == bytes::Fn::Data && (pure || !self.u.data) {
+                        return Err("data() requires ! data outside predicates".into());
+                    }
+                    if params.len() != xs.len() {
+                        return Err(format!("{n}: arity mismatch"));
+                    }
+                    let mut v = vec![];
+                    for (arg, t) in xs.iter().zip(params) {
+                        let i = self.expr(arg, pure)?;
+                        self.expect(i, *t)?;
+                        v.push(i)
+                    }
+                    let dst = self.slot(ret)?;
+                    self.u.code.push(Op::Bytes(dst, f, v));
+                    return Ok(dst);
+                }
                 if pure {
                     return Err("call in predicate".into());
                 }
@@ -104,6 +132,9 @@ impl Builder<'_> {
                             .enumerate()
                             .find(|(_, f)| f.name == *n)
                             .ok_or_else(|| format!("unknown or forward call {n}"))?;
+                        if f.data && !self.u.data {
+                            return Err(format!("{n} requires ! data"));
+                        }
                         if f.input && !self.u.input {
                             return Err(format!("{n} requires ! input"));
                         }
@@ -205,11 +236,15 @@ pub fn compile(s: &str) -> Res<Program> {
         if units.iter().any(|u| u.name == g.name) {
             return Err(format!("duplicate gate {}", g.name));
         }
+        if bytes::signature(&g.name).is_some() {
+            return Err(format!("reserved builtin {}", g.name));
+        }
         let u = Unit {
             name: g.name.clone(),
             arity: g.params.len(),
             ret: g.ret,
             input: g.input,
+            data: g.data,
             types: vec![],
             locals: vec![],
             code: vec![],
@@ -246,8 +281,8 @@ pub fn compile(s: &str) -> Res<Program> {
         .iter()
         .position(|u| u.name == "main")
         .ok_or("missing main")?;
-    if units[entry].arity != 0 || units[entry].ret != Ty::Int {
-        return Err("require main() -> int".into());
+    if units[entry].arity != 0 || !matches!(units[entry].ret, Ty::Int | Ty::Bytes) {
+        return Err("require main() -> int or bytes".into());
     }
     let mut reachable = BTreeSet::from([entry]);
     for (i, u) in units.iter().enumerate().rev() {

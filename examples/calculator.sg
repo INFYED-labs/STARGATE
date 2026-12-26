@@ -1,0 +1,20 @@
+# Input is two signed decimal integers separated by one operator.
+gate apply(a: int, op: int, b: int) -> int {
+    op == 43 => give a + b;
+    op == 45 => give a - b;
+    op == 42 => give a * b;
+    op == 47 => give a / b;
+    op == 37 => give a % b;
+    _ => fail 1;
+}
+
+gate split(s: bytes, i: int) -> int {
+    i >= len(s) => fail 2;
+    at(s, i) < 48 => give apply(parse(slice(s, 0, i)), at(s, i), parse(slice(s, i + 1, len(s))));
+    at(s, i) > 57 => fail 3;
+    _ => next(s, i + 1);
+}
+
+gate main() -> bytes ! data {
+    _ => give join("Result: ", decimal(split(trim(data()), 1)));
+}
