@@ -1,54 +1,44 @@
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const out = "target/playground";
 for (const d of [out, "dist"]) mkdirSync(d, { recursive: true });
-const compile = (...args) =>
-  execFileSync(
-    "rustc",
-    [
-      "--edition=2024",
-      "--target=wasm32-unknown-unknown",
-      "-Copt-level=s",
-      "-Cpanic=abort",
-      "-Cstrip=symbols",
-      "--remap-path-prefix",
-      `${process.cwd()}=/project`,
-      ...args,
-    ],
-    { stdio: "inherit" },
-  );
 const target = "wasm32-unknown-unknown";
-const lib = `${out}/cargo/${target}/release`;
-execFileSync(
-  "cargo",
-  [
-    "build",
-    "--locked",
-    "--release",
-    "--lib",
-    "-p",
-    "stargate",
-    "--target",
-    target,
-    "--target-dir",
-    `${out}/cargo`,
-  ],
-  { stdio: "inherit", env: {...process.env, CARGO_ENCODED_RUSTFLAGS:`--remap-path-prefix=${homedir()}=/home/sg\x1f--remap-path-prefix=${process.cwd()}=/project`}},
-);
-compile(
-  "--crate-type=cdylib",
-  "web/bridge.rs",
-  "--extern",
-  `stargate=${lib}/libstargate.rlib`,
-  "-L",
-  `dependency=${lib}/deps`,
-  "-o",
-  `${out}/sg.wasm`,
-);
-const wasm = readFileSync(`${out}/sg.wasm`);
+function build() {
+  execFileSync(
+    "cargo",
+    [
+      "build",
+      "--locked",
+      "--release",
+      "--target",
+      target,
+      "--manifest-path",
+      "web/Cargo.toml",
+      "--target-dir",
+      `${out}/web`,
+    ],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${homedir()}=/home/sg\x1f--remap-path-prefix=${process.cwd()}=/project`,
+      },
+    },
+  );
+}
+// A clean checkout has no wasm sysroot until the target is installed. Add it and retry once.
+try {
+  build();
+} catch (error) {
+  if (!existsSync("rustup")) throw error;
+  execFileSync("rustup", ["target", "add", target], { stdio: "inherit" });
+  build();
+}
+const wasm = readFileSync(`${out}/web/wasm32-unknown-unknown/release/stargate_bridge.wasm`);
+writeFileSync(`${out}/sg.wasm`, wasm);
 if (wasm.includes(Buffer.from(homedir()+"/"))) throw Error("Unexpected home directory in Wasm");
 if (WebAssembly.Module.imports(new WebAssembly.Module(wasm)).length)
   throw Error("Unexpected host imports");
