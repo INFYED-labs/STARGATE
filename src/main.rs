@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 mod benchmark;
 mod protocol;
-use stargate::{DATA_LIMIT, Output, compile, evaluate_at};
+use stargate::{DATA_LIMIT, Output, compile, evaluate_with_port};
 use std::{env, fs::File, io::Read, process::ExitCode};
 fn build(ir: &str) -> Result<(), String> {
     use std::{fs, process::Command};
@@ -12,9 +12,33 @@ fn build(ir: &str) -> Result<(), String> {
     let ll = dir.join("program.ll");
     let bin = dir.join("program");
     fs::write(&ll, ir).map_err(|e| e.to_string())?;
-    let status = Command::new("/usr/bin/clang")
+    let mut clang = Command::new("/usr/bin/clang");
+    clang
         .args(["-O2", "-Wno-override-module", "-x", "ir"])
-        .arg(ll)
+        .arg(ll);
+    if ir.contains("call i64 @sg03_apply") {
+        let lib = env::current_exe()
+            .map_err(|e| e.to_string())?
+            .with_file_name("libsg_support.a");
+        if !lib.is_file() {
+            return Err(
+                "missing matching runtime: cargo build --workspace (use --release for release CLI)"
+                    .into(),
+            );
+        }
+        clang.args(["-x", "none"]).arg(lib);
+        #[cfg(target_os = "macos")]
+        clang.args([
+            "-framework",
+            "CoreFoundation",
+            "-framework",
+            "Security",
+            "-liconv",
+        ]);
+        #[cfg(target_os = "linux")]
+        clang.args(["-ldl", "-lpthread", "-lm"]);
+    }
+    let status = clang
         .arg("-o")
         .arg(&bin)
         .status()
@@ -32,7 +56,7 @@ fn cli() -> Result<(), String> {
         .collect::<Result<Vec<_>, _>>()?
         .into_iter();
     let cmd = args.next().ok_or(
-        "stargate check|run|verify|sweep|audit|ir|build|inspect|propose|modify|bench file.sg [--json] [--clock] [--out NEW_FILE] [--input N] [--text TEXT | --data FILE]",
+        "stargate check|run|verify|sweep|audit|ir|build|inspect|propose|modify|bench file.sg [--json] [--clock] [--modules DIR] [--post PORT] [--out NEW_FILE] [--input N] [--text TEXT | --data FILE]",
     )?;
     if cmd == "bench" {
         if args.next().is_some() {
@@ -69,6 +93,8 @@ fn cli() -> Result<(), String> {
     let mut data = None;
     let mut path = None;
     let mut out = None;
+    let mut modules = None;
+    let mut port = None;
     let mut json = false;
     let mut clock = None;
     while let Some(flag) = args.next() {
@@ -92,11 +118,26 @@ fn cli() -> Result<(), String> {
             );
             continue;
         }
+        if flag == "--modules" && modules.is_none() && edit.is_none() {
+            modules = Some(std::path::PathBuf::from(
+                args.next().ok_or("missing modules root")?,
+            ));
+            continue;
+        }
         if !matches!(cmd.as_str(), "run" | "verify" | "modify") {
             return Err("unexpected argument".into());
         }
         let value = args.next().ok_or("missing grant value")?;
         match flag.as_str() {
+            "--post" if cmd == "run" && port.is_none() => {
+                port = Some(
+                    value
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|p| *p >= 1024)
+                        .ok_or("expected loopback port 1024..65535")?,
+                )
+            }
             "--out" if cmd == "run" && out.is_none() => out = Some(value),
             "--input" if grant.is_none() => {
                 grant = Some(value.parse::<i64>().map_err(|_| "invalid integer")?)
@@ -110,6 +151,7 @@ fn cli() -> Result<(), String> {
     File::open(file)
         .and_then(|f| f.take(65537).read_to_string(&mut s))
         .map_err(|e| e.to_string())?;
+    let s = stargate::resolve(&s, modules.as_deref())?;
     if let Some((id, expr)) = edit {
         if cmd == "modify" {
             let candidate = stargate::propose_with(&s, &id, &expr, grant, data.as_deref())?;
@@ -147,7 +189,7 @@ fn cli() -> Result<(), String> {
         data = Some(buf);
     }
     let result = || -> Result<String, String> {
-        match evaluate_at(&p, grant, data.as_deref(), 100000, clock)? {
+        match evaluate_with_port(&p, grant, data.as_deref(), 100000, clock, port)? {
             Output::Float(x) => Ok(x.to_string()),
             Output::Number(v) => Ok(v.to_string()),
             Output::Bytes(b) => {
@@ -170,7 +212,8 @@ fn cli() -> Result<(), String> {
         "run" => {
             if let Some(path) = out {
                 use std::io::Write;
-                let Output::Bytes(bytes) = evaluate_at(&p, grant, data.as_deref(), 100000, clock)?
+                let Output::Bytes(bytes) =
+                    evaluate_with_port(&p, grant, data.as_deref(), 100000, clock, port)?
                 else {
                     return Err("--out requires a bytes result".into());
                 };
@@ -183,7 +226,7 @@ fn cli() -> Result<(), String> {
             }
         }
         "verify" if json => {
-            evaluate_at(&p, grant, data.as_deref(), 100000, clock)?;
+            evaluate_with_port(&p, grant, data.as_deref(), 100000, clock, port)?;
             println!(
                 r#"{{"protocol":1,"status":"pass","obligation":"one execution trace","universal":"unknown"}}"#
             )

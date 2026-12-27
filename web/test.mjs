@@ -46,6 +46,24 @@ assert.deepEqual(run(example("lines")), [false, "denied: missing data grant"]);
 assert.deepEqual(run('gate main()->bytes{_=>give "";}'), [true, ""]);
 assert.deepEqual(run(example("rank"), 90n), [true, "1"]);
 assert.deepEqual(run(example("rank"), 60n), [true, "2"]);
-assert.deepEqual(run("gate main()->f64{_=>give pow(2.0,3.0);}"),[true,"8"]);
-assert.equal(run("gate main()->int{_=>give get(ints(),0);}")[0],false);
+assert.deepEqual(run("gate main()->f64{_=>give pow(2.0,3.0);}"), [true, "8"]);
+assert.equal(run("gate main()->int{_=>give get(ints(),0);}")[0], false);
+assert.deepEqual(run(example("mutate")), [true, "312"]);
+assert.deepEqual(
+  run(
+    'gate main()->bytes ! data{_=>give text(pointer(json(data()),"/ok"));}',
+    undefined,
+    '{"ok":"yes"}',
+  ),
+  [true, "yes"],
+);
+assert.deepEqual(
+  run(example("profile"), undefined, '{"key":"rank","weight":25}'),
+  [true, "2.5"],
+);
+assert.equal(run(example("profile"), undefined, "{")[0], false);
+assert.deepEqual(run('gate main()->bytes ! net{_=>give await(post("{}"));}'), [
+  false,
+  "denied: missing network grant",
+]);
 console.log("Wasm smoke checks passed");

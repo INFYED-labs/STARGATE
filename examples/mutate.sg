@@ -1,0 +1,9 @@
+gate fill(b:ibuf,n:int) -> ints {
+    n == 0 => give freeze(b);
+    _ => next(write(b,n%3,n),n-1);
+}
+gate main() -> int {
+    original := ints(0,0,0);
+    final := fill(thaw(original),50000);
+    _ => give get(final,0)*100 + get(final,1)*10 + get(final,2) + get(original,0);
+}

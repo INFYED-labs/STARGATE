@@ -37,7 +37,8 @@ fn evaluate(len: usize, granted: u32, input: i64, count: Option<usize>) -> i32 {
                 stargate::evaluate(&p, (granted == 1).then_some(input), data, 100000)
             })
             .and_then(|output| match output {
-                stargate::Output::Float(x)=>Ok(x.to_string()), stargate::Output::Number(n) => Ok(n.to_string()),
+                stargate::Output::Float(x) => Ok(x.to_string()),
+                stargate::Output::Number(n) => Ok(n.to_string()),
                 stargate::Output::Bytes(v) => {
                     String::from_utf8(v).map_err(|_| "non-UTF-8 output".to_owned())
                 }

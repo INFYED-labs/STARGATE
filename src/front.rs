@@ -22,6 +22,7 @@ pub struct Gate {
     pub input: bool,
     pub data: bool,
     pub clock: bool,
+    pub net: bool,
     pub enter: Option<Expr>,
     pub hold: Option<Expr>,
     pub leave: Option<Expr>,
@@ -101,7 +102,13 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
     tokens.push(("", s.len()));
     Ok(tokens)
 }
+#[derive(Default)]
+pub struct Schema {
+    pub names: Vec<String>,
+    pub fields: Vec<Vec<(String, Ty)>>,
+}
 struct Parser<'a> {
+    schema: Schema,
     tokens: Vec<(&'a str, usize)>,
     i: usize,
 }
@@ -154,14 +161,24 @@ impl<'a> Parser<'a> {
     }
     fn ty(&mut self) -> Res<Ty> {
         let t = match self.peek() {
+            "dict" => Ty::Dict,
+            "json" => Ty::Json,
             "int" => Ty::Int,
             "ints" => Ty::Ints,
             "floats" => Ty::Floats,
             "f64" => Ty::F64,
             "bit" => Ty::Bit,
+            "ibuf" => Ty::IBuf,
+            "fbuf" => Ty::FBuf,
             "parcel" => Ty::Parcel,
             "bytes" => Ty::Bytes,
-            _ => return Err("expected type".into()),
+            n => Ty::Record(
+                self.schema
+                    .names
+                    .iter()
+                    .position(|x| x == n)
+                    .ok_or("expected type")?,
+            ),
         };
         self.i += 1;
         Ok(t)
@@ -292,6 +309,7 @@ impl<'a> Parser<'a> {
         let mut input = false;
         let mut data = false;
         let mut clock = false;
+        let mut net = false;
         while self.eat("!") {
             if self.eat("input") && !input {
                 input = true
@@ -299,8 +317,10 @@ impl<'a> Parser<'a> {
                 data = true
             } else if self.eat("clock") && !clock {
                 clock = true
+            } else if self.eat("net") && !net {
+                net = true
             } else {
-                return Err("expected unique ! input, ! data or ! clock".into());
+                return Err("expected unique ! input, ! data, ! net or ! clock".into());
             }
         }
         let enter = self.clause("enter")?;
@@ -348,6 +368,7 @@ impl<'a> Parser<'a> {
             input,
             data,
             clock,
+            net,
             enter,
             hold,
             leave,
@@ -358,12 +379,44 @@ impl<'a> Parser<'a> {
     }
 }
 pub fn parse(s: &str) -> Res<Vec<Gate>> {
+    Ok(module(s)?.1)
+}
+pub fn module(s: &str) -> Res<(Schema, Vec<Gate>)> {
     let mut p = Parser {
+        schema: Schema::default(),
         tokens: lex(s)?,
         i: 0,
     };
     let mut gates = vec![];
     while !p.peek().is_empty() {
+        if p.eat("struct") {
+            let name = p.id()?;
+            if !name.starts_with(|c: char| c.is_ascii_uppercase())
+                || p.schema.names.contains(&name)
+                || p.schema.names.len() >= 64
+            {
+                return Err("expected unique capitalized struct name (max 64)".into());
+            }
+            p.need("(")?;
+            let mut fields = Vec::new();
+            loop {
+                let key = p.id()?;
+                p.need(":")?;
+                let t = p.ty()?;
+                if t.linear() || fields.iter().any(|(k, _)| k == &key) || fields.len() >= 64 {
+                    return Err("invalid or duplicate struct field".into());
+                }
+                fields.push((key, t));
+                if p.eat(")") {
+                    break;
+                }
+                p.need(",")?;
+            }
+            p.need(";")?;
+            p.schema.names.push(name);
+            p.schema.fields.push(fields);
+            continue;
+        }
         if gates.len() >= 64 {
             return Err("gate limit".into());
         }
@@ -372,5 +425,5 @@ pub fn parse(s: &str) -> Res<Vec<Gate>> {
                 .map_err(|e| format!("byte {}: {e}", p.tokens[p.i].1))?,
         )
     }
-    Ok(gates)
+    Ok((p.schema, gates))
 }

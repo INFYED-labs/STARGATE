@@ -3,6 +3,8 @@ use front::{End, Expr, Gate};
 use std::collections::{BTreeMap, BTreeSet};
 struct Builder<'a> {
     prior: &'a [Unit],
+    records: &'a BTreeMap<String, (usize, Option<usize>)>,
+    schema: &'a front::Schema,
     u: Unit,
     names: BTreeMap<String, Slot>,
     live: BTreeSet<Slot>,
@@ -22,7 +24,7 @@ impl Builder<'_> {
         if self.names.insert(n.into(), i).is_some() {
             return Err(format!("duplicate {n}"));
         }
-        if self.u.types[i] == Ty::Parcel {
+        if self.u.types[i].linear() {
             self.live.insert(i);
         }
         Ok(())
@@ -59,8 +61,8 @@ impl Builder<'_> {
                     .get(n)
                     .ok_or_else(|| format!("unknown binding {n}"))?;
                 self.used.insert(n.clone());
-                if self.u.types[i] == Ty::Parcel && (pure || !self.live.remove(&i)) {
-                    return Err(format!("parcel {n} moved or used in predicate"));
+                if self.u.types[i].linear() && (pure || !self.live.remove(&i)) {
+                    return Err(format!("linear binding {n} moved or used in predicate"));
                 }
                 return Ok(i);
             }
@@ -79,8 +81,18 @@ impl Builder<'_> {
                     self.u.code.push(Op::Bytes(dst, f, vec![l, r]));
                     return Ok(dst);
                 }
-                if matches!(t, Ty::Parcel | Ty::Ints | Ty::Floats)
-                    || (t == Ty::Bit && !matches!(k.as_str(), "==" | "!="))
+                if matches!(
+                    t,
+                    Ty::Ticket
+                        | Ty::IBuf
+                        | Ty::FBuf
+                        | Ty::Parcel
+                        | Ty::Ints
+                        | Ty::Floats
+                        | Ty::Record(_)
+                        | Ty::Dict
+                        | Ty::Json
+                ) || (t == Ty::Bit && !matches!(k.as_str(), "==" | "!="))
                 {
                     return Err(format!("invalid {k} for {t:?}"));
                 }
@@ -92,7 +104,43 @@ impl Builder<'_> {
                 Op::Binary(self.slot(out)?, k.clone(), l, r)
             }
             Expr::Call(n, xs) => {
+                if let Some(&(id, field)) = self.records.get(n) {
+                    let fields = &self.schema.fields[id];
+                    let ty = Ty::Record(id);
+                    let (op, ret, args) = if let Some(j) = field {
+                        if xs.len() != 1 {
+                            return Err("field arity".into());
+                        }
+                        let object = self.expr(&xs[0], pure)?;
+                        self.expect(object, ty)?;
+                        let k = self.slot(Ty::Int)?;
+                        self.u.code.push(Op::Const(k, j as i64));
+                        (numeric::Fn::Get, fields[j].1, vec![object, k])
+                    } else {
+                        if fields.len() != xs.len() {
+                            return Err("struct arity".into());
+                        }
+                        let mut v = vec![];
+                        for (x, (_, t)) in xs.iter().zip(fields) {
+                            let i = self.expr(x, pure)?;
+                            self.expect(i, *t)?;
+                            v.push(i)
+                        }
+                        (numeric::Fn::Ints, ty, v)
+                    };
+                    let dst = self.slot(ret)?;
+                    self.u.code.push(Op::Numeric(dst, op, args));
+                    return Ok(dst);
+                }
                 if let Some(f) = numeric::Fn::lookup(n) {
+                    if pure
+                        && matches!(
+                            f,
+                            numeric::Fn::Write | numeric::Fn::Thaw | numeric::Fn::Freeze
+                        )
+                    {
+                        return Err("buffer operation in predicate".into());
+                    }
                     let args = xs
                         .iter()
                         .map(|x| self.expr(x, pure))
@@ -128,6 +176,18 @@ impl Builder<'_> {
                     return Err("call in predicate".into());
                 }
                 match n.as_str() {
+                    "post" | "await" => {
+                        if !self.u.net {
+                            return Err("post/await require ! net".into());
+                        }
+                        if n == "post" {
+                            let src = self.args(xs, &[Ty::Bytes])?[0];
+                            Op::Post(self.slot(Ty::Ticket)?, src)
+                        } else {
+                            let src = self.args(xs, &[Ty::Ticket])?[0];
+                            Op::Wait(self.slot(Ty::Bytes)?, src)
+                        }
+                    }
                     "clock" => {
                         if !xs.is_empty() || !self.u.clock {
                             return Err("clock() requires ! clock".into());
@@ -156,6 +216,9 @@ impl Builder<'_> {
                             .enumerate()
                             .find(|(_, f)| f.name == *n)
                             .ok_or_else(|| format!("unknown or forward call {n}"))?;
+                        if f.net && !self.u.net {
+                            return Err(format!("{n} requires ! net"));
+                        }
                         if f.clock && !self.u.clock {
                             return Err(format!("{n} requires ! clock"));
                         }
@@ -194,8 +257,8 @@ impl Builder<'_> {
         self.check(&g.hold, "hold")?;
         for (n, x) in &g.bindings {
             let mut i = self.expr(x, false)?;
-            if self.u.types[i] == Ty::Parcel {
-                let dst = self.slot(Ty::Parcel)?;
+            if self.u.types[i].linear() {
+                let dst = self.slot(self.u.types[i])?;
                 self.u.code.push(Op::Move(dst, i));
                 i = dst;
             }
@@ -237,7 +300,7 @@ impl Builder<'_> {
                 }
             };
             if !matches!(op, Op::Fail(_)) && !self.live.is_empty() {
-                return Err("unconsumed parcel".into());
+                return Err("unconsumed parcel, buffer or ticket".into());
             }
             self.u.code.push(op);
             if let Some((pos, i)) = skip {
@@ -259,11 +322,26 @@ impl Builder<'_> {
 pub fn compile(s: &str) -> Res<Program> {
     let mut units: Vec<Unit> = vec![];
     let mut warnings = vec![];
-    for g in front::parse(s)? {
+    let (schema, gates) = front::module(s)?;
+    let mut records = BTreeMap::new();
+    for (i, n) in schema.names.iter().enumerate() {
+        if records.insert(n.clone(), (i, None)).is_some() {
+            return Err("record name collision".into());
+        }
+        for (j, (k, _)) in schema.fields[i].iter().enumerate() {
+            if records.insert(format!("{n}_{k}"), (i, Some(j))).is_some() {
+                return Err("field name collision".into());
+            }
+        }
+    }
+    for g in gates {
+        if records.contains_key(&g.name) {
+            return Err("reserved record name".into());
+        }
         if units.iter().any(|u| u.name == g.name) {
             return Err(format!("duplicate gate {}", g.name));
         }
-        if g.name == "clock"
+        if matches!(g.name.as_str(), "clock" | "post" | "await")
             || numeric::Fn::lookup(&g.name).is_some()
             || bytes::signature(&g.name).is_some()
         {
@@ -276,6 +354,7 @@ pub fn compile(s: &str) -> Res<Program> {
             input: g.input,
             data: g.data,
             clock: g.clock,
+            net: g.net,
             types: vec![],
             locals: vec![],
             code: vec![],
@@ -283,6 +362,8 @@ pub fn compile(s: &str) -> Res<Program> {
         };
         let b = Builder {
             prior: &units,
+            records: &records,
+            schema: &schema,
             u,
             names: BTreeMap::new(),
             used: BTreeSet::new(),

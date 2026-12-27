@@ -3,3 +3,10 @@ name="stargate"
 version="0.3.0-dev"
 edition="2024"
 publish=false
+
+[dependencies]
+serde_json = "1"
+[workspace]
+members=["runtime"]
+default-members=[".","runtime"]
+resolver="3"

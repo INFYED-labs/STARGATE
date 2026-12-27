@@ -1,0 +1,17 @@
+struct Job(goal:bytes,a:int,b:int);
+
+gate decide(action:bytes, task:Job) -> bytes {
+    a := Job_a(task);
+    b := Job_b(task);
+    goal := ascii_lower(Job_goal(task));
+    # Reject explicit requests for unsupported operations even if the model chose a valid tool.
+    contains(goal,"divid") => fail 42;
+    contains(goal,"division") => fail 42;
+    contains(goal,"quotient") => fail 42;
+    contains(goal,"/") => fail 42;
+    contains(goal,"average") => fail 42;
+    action == "ADD" => give join("sum: ",decimal(a+b));
+    action == "MUL" => give join("product: ",decimal(a*b));
+    action == "SUB" => give join("difference: ",decimal(a-b));
+    _ => fail 42;
+}

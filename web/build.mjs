@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,30 +20,50 @@ const compile = (...args) =>
     ],
     { stdio: "inherit" },
   );
-compile(
-  "--crate-name",
-  "stargate",
-  "--crate-type=rlib",
-  "src/lib.rs",
-  "-o",
-  `${out}/libstargate.rlib`,
+const target = "wasm32-unknown-unknown";
+const lib = `${out}/cargo/${target}/release`;
+execFileSync(
+  "cargo",
+  [
+    "build",
+    "--locked",
+    "--release",
+    "--lib",
+    "-p",
+    "stargate",
+    "--target",
+    target,
+    "--target-dir",
+    `${out}/cargo`,
+  ],
+  { stdio: "inherit", env: {...process.env, CARGO_ENCODED_RUSTFLAGS:`--remap-path-prefix=${homedir()}=/home/sg\x1f--remap-path-prefix=${process.cwd()}=/project`}},
 );
 compile(
   "--crate-type=cdylib",
   "web/bridge.rs",
   "--extern",
-  `stargate=${out}/libstargate.rlib`,
+  `stargate=${lib}/libstargate.rlib`,
+  "-L",
+  `dependency=${lib}/deps`,
   "-o",
   `${out}/sg.wasm`,
 );
 const wasm = readFileSync(`${out}/sg.wasm`);
+if (wasm.includes(Buffer.from(homedir()+"/"))) throw Error("Unexpected home directory in Wasm");
 if (WebAssembly.Module.imports(new WebAssembly.Module(wasm)).length)
   throw Error("Unexpected host imports");
 const samples = Object.fromEntries(
-  ["gcd", "root", "input", "series", "calculator", "lines", "rank"].map((k) => [
-    k,
-    readFileSync(`examples/${k}.sg`, "utf8"),
-  ]),
+  [
+    "gcd",
+    "root",
+    "input",
+    "series",
+    "calculator",
+    "lines",
+    "rank",
+    "mutate",
+    "profile",
+  ].map((k) => [k, readFileSync(`examples/${k}.sg`, "utf8")]),
 );
 const page = readFileSync("web/template.html", "utf8")
   .replace("__SAMPLES__", () =>

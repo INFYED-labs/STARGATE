@@ -25,7 +25,7 @@ pub fn inspect(s: &str) -> Res<String> {
             let t = u.types[i];
             nodes.push(format!(
                 r#"{{"id":{id:?},"type":"{t:?}","linear":{},"expr":{expr:?}}}"#,
-                t == Ty::Parcel
+                t.linear()
             ))
         }
         let params = g
@@ -35,7 +35,7 @@ pub fn inspect(s: &str) -> Res<String> {
             .collect::<Vec<_>>()
             .join(",");
         let clauses = [&g.enter, &g.hold, &g.leave].map(|x| format!("{x:?}"));
-        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"data":{},"clock":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,u.data,u.clock,clauses[0],clauses[1],clauses[2],nodes.join(",")));
+        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"data":{},"clock":{},"net":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,u.data,u.clock,u.net,clauses[0],clauses[1],clauses[2],nodes.join(",")));
     }
     Ok(format!(r#"{{"protocol":1,"gates":[{}]}}"#, rows.join(",")))
 }

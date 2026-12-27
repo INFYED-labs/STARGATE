@@ -78,7 +78,7 @@ fn limits() {
     )
     .unwrap();
     assert_eq!(
-        execute(&p, None, 10000).unwrap_err(),
+        execute(&p, None, 100000).unwrap_err(),
         "unknown: array budget exhausted"
     );
 }

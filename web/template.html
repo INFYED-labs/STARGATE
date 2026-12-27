@@ -577,8 +577,7 @@
       <nav>
         <a href="#play">Playground</a><a href="#guide">Language</a
         ><a href="#install">Install</a
-        ><a href="https://github.com/INFYED-labs/STARGATE"
-          >GitHub ↗</a
+        ><a href="https://github.com/INFYED-labs/STARGATE">GitHub ↗</a
         ><button id="theme" aria-label="Switch to light theme">☼</button>
       </nav>
     </header>
@@ -595,8 +594,7 @@
           </p>
           <div class="links">
             <a class="primary" href="#play">Try STARGATE <span>↓</span></a
-            ><a
-              href="https://github.com/INFYED-labs/STARGATE/blob/main/SPEC.md"
+            ><a href="https://github.com/INFYED-labs/STARGATE/blob/main/SPEC.md"
               >Read the spec ↗</a
             >
           </div>
@@ -616,6 +614,8 @@
             <option value="input">input.sg · Ownership</option>
             <option value="series">series.sg · Sum</option>
             <option value="calculator">calculator.sg · Calculator</option>
+            <option value="mutate">mutate.sg · In-place updates</option>
+            <option value="profile">profile.sg · JSON records</option>
             <option value="rank">rank.sg · Rank scores</option>
             <option value="lines">lines.sg · Line count</option>
           </select>
@@ -702,22 +702,20 @@
           <h2>Run it on your Mac.</h2>
           <p>
             Clone the repo with Git. Use Rust and Cargo for the CLI, and Apple
-            Clang for native builds of numeric programs. Tested on
-            Apple Silicon.
+            Clang for native builds. Tested on Apple Silicon.
           </p>
         </div>
         <pre>
 git clone https://github.com/INFYED-labs/STARGATE.git
 cd STARGATE
-cargo build --release --locked --offline
+cargo build --workspace --release --locked
 ./target/release/stargate run examples/gcd.sg</pre
         >
       </section>
     </main>
     <footer>
       <span><img src="__WORD__" alt="INFYED" /></span
-      ><a
-        href="https://github.com/INFYED-labs/STARGATE/blob/main/SPEC.md"
+      ><a href="https://github.com/INFYED-labs/STARGATE/blob/main/SPEC.md"
         >Specification ↗</a
       ><a href="#play">Back to playground ↑</a>
     </footer>
@@ -788,8 +786,12 @@ cargo build --release --locked --offline
         ] = drafts.get(current) ?? [
           samples[current],
           { root: "81", input: "21", rank: "90" }[current] ?? "",
-          { calculator: "21*2", lines: "first\nsecond\n" }[current] ?? "",
-          ["calculator", "lines"].includes(current),
+          {
+            profile: '{"key":"rank","weight":25}',
+            calculator: "21*2",
+            lines: "first\nsecond\n",
+          }[current] ?? "",
+          ["calculator", "lines", "profile"].includes(current),
         ];
         $("textSettings").open = $("allowText").checked;
         idle();

@@ -9,7 +9,7 @@ fn run(expr: &str) -> Result<i64, String> {
 #[test]
 fn ranking() {
     let p = compile(include_str!("../examples/rank.sg")).unwrap();
-    assert!(llvm_cli(&p).is_err());
+    assert!(llvm_cli(&p).unwrap().contains("fdiv double"));
     for score in -10..=110 {
         assert_eq!(
             execute(&p, Some(score), 20),

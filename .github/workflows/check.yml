@@ -11,6 +11,9 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup target add wasm32-unknown-unknown
+      - run: cargo fetch --locked
+      - run: cargo build --locked --offline --workspace --release
+      - run: node tests/native-profile.mjs
       - run: cargo fmt --check && rustfmt --edition 2024 --check web/bridge.rs
       - run: cargo clippy --locked --offline --all-targets -- -D warnings
       - run: cargo test --locked --offline --all-features

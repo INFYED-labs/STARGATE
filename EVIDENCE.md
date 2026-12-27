@@ -1,3 +1,12 @@
+# 0.3 extended development snapshot — Apple Silicon macOS
+
+Baseline `a935a67` exhausted the cell budget at 1,024 sequential pushes. New prefix views reached 50,000 (`tests/extended.rs`); the separate buffer test does 50,000 in-place writes and checks the original snapshot. Single samples for 512 appends: 231 µs baseline vs 21 µs after; not a controlled performance study. Old 10,000-tick exhaustion fixture now runs out of fuel first; the test supplies 100,000 ticks to hit the unchanged 65,536 array-view limit. Native rank formerly rejected; it now checks for LLVM fdiv and the binary runs against independent expected outputs.
+
+- 44 Rust integration tests. `node tests/native-profile.mjs`: 14 CLI VM vs ARM64 vs expected cases. Both paths share primitives, so agreement is not a compiler proof. Async test server withholds replies until both requests arrive. WebAssembly import check and smoke tests, desktop and mobile browser checks. No x86 test, no dependency advisory clearance.
+- `node tests/model.mjs PORT`: 12/12 regression cases on local Qwen2.5 1.5B Q4_K_M via llama.cpp, CPU, context 1024, deterministic sampling requested. The first prompt treated a joke as addition, a subsequent one over-refused. On eight new prompts the next version missed rectangle area and division. Final examples and explicit unsupported-operation filter were adjusted using these results: this is not a blind accuracy estimate. The model is not bundled. Misrouting, paraphrases and prompt injection remain possible. This test agent has no arbitrary tools.
+- Inherited: Rust, LLVM, serde_json, standard linear ownership concepts, HTTP, JSON Pointer and local model inference. Project work: gate language integration, snapshot/buffer split, linear request tickets and scalar ABI lowering. No claim of novel theory.
+- Rollback: use a separate checkout at a935a67 and rebuild. Keep the CLI together with its matching runtime. No remote release in this milestone.
+
 # Historical 0.1 local milestone record (before the 0.2 candidate)
 
 ## 0 — invention and design

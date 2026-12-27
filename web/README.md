@@ -8,7 +8,7 @@ node web/build.mjs
 node web/test.mjs
 ```
 
-Open `dist/index.html` directly. No application server, JavaScript dependencies or third-party assets are needed. The build uses rustc with `src/lib.rs` and `web/bridge.rs`, then embeds Wasm and the `.sg` examples in the template. Only deploy the generated HTML from a clean build, not the repository. The GitHub links assume the canonical repository on main.
+Open `dist/index.html` directly. No application server, JavaScript dependencies or third-party assets are needed. The build uses Cargo for `src/lib.rs` and its locked dependencies, then rustc with `web/bridge.rs`, then embeds Wasm and the `.sg` examples in the template. Only deploy the generated HTML from a clean build, not the repository. The GitHub links assume the canonical repository on main.
 
 The worker creates a fresh instance per run. It copies UTF-8 into a fixed buffer, calls `sg_run` with a separate grant flag and signed integer, and reads the result after refreshing the Wasm memory view. Nonnegative lengths mean success; negative lengths carry diagnostic text. Browser timeouts are unknown results. Use Ctrl/Command + Enter inside the editor to run.
 

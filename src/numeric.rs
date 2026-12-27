@@ -17,6 +17,9 @@ pub(super) enum Fn {
     Min,
     Max,
     Format,
+    Thaw,
+    Write,
+    Freeze,
 }
 impl Fn {
     pub fn lookup(name: &str) -> Option<Self> {
@@ -37,6 +40,9 @@ impl Fn {
             "min" => Min,
             "max" => Max,
             "format" => Format,
+            "thaw" => Thaw,
+            "write" => Write,
+            "freeze" => Freeze,
             _ => return None,
         })
     }
@@ -53,6 +59,11 @@ impl Fn {
             Self::Set if valid && ts == [array, Int, elem] => array,
             Self::Push if valid && ts == [array, elem] => array,
             Self::Pop if valid && ts.len() == 1 => array,
+            Self::Thaw if ts == [Ints] => IBuf,
+            Self::Thaw if ts == [Floats] => FBuf,
+            Self::Freeze if ts == [IBuf] => Ints,
+            Self::Freeze if ts == [FBuf] => Floats,
+            Self::Write if ts == [IBuf, Int, Int] || ts == [FBuf, Int, F64] => array,
             Self::Real if ts == [Int] => F64,
             Self::Trunc if ts == [F64] => Int,
             Self::Format if ts == [F64] => Bytes,
@@ -88,6 +99,7 @@ pub fn binary(op: &str, l: i64, r: i64) -> Res<i64> {
 #[derive(Default)]
 pub struct Arrays {
     values: Vec<Vec<i64>>,
+    views: Vec<(usize, usize)>,
     cells: usize,
 }
 impl Arrays {
@@ -134,27 +146,45 @@ impl Arrays {
             }
             _ => {
                 let bounds = "array index out of bounds";
-                let row = self
-                    .values
+                let &(id, len) = self
+                    .views
                     .get(usize::try_from(a(0)).map_err(|_| bounds)?)
                     .ok_or(bounds)?;
                 let index = || usize::try_from(a(1)).map_err(|_| bounds);
+                let row = &self.values[id][..len];
                 match f {
-                    Len => return Ok(row.len() as i64),
-                    Get => return row.get(index()?).copied().ok_or(bounds.into()),
-                    _ => (),
-                }
-                charge(work, row.len() + 1)?;
-                let mut updated = row.clone();
-                match f {
-                    Set => *updated.get_mut(index()?).ok_or(bounds)? = a(2),
-                    Push => updated.push(a(1)),
-                    Pop => {
-                        updated.pop().ok_or(bounds)?;
+                    Freeze => return Ok(a(0)),
+                    Write => {
+                        let k = index()?;
+                        if k >= len {
+                            return Err(bounds.into());
+                        }
+                        self.values[id][k] = a(2);
+                        return Ok(a(0));
                     }
+                    Len => return Ok(len as i64),
+                    Get => return row.get(index()?).copied().ok_or(bounds.into()),
+                    Pop => return self.view(id, len.checked_sub(1).ok_or(bounds)?),
+                    // A prefix never observes the tail. Only branch copies need new storage.
+                    Push if len == self.values[id].len() => {
+                        if len >= 65536 || self.cells >= 524288 {
+                            return Err("unknown: array budget exhausted".into());
+                        }
+                        self.values[id].push(a(1));
+                        self.cells += 1;
+                        return self.view(id, len + 1);
+                    }
+                    _ => {}
+                }
+                charge(work, len + 1)?;
+                let mut copy = row.to_vec();
+                match f {
+                    Thaw => (),
+                    Set => *copy.get_mut(index()?).ok_or(bounds)? = a(2),
+                    Push => copy.push(a(1)),
                     _ => return Err("invalid array operation".into()),
                 }
-                updated
+                copy
             }
         };
         if row.len() > 65536 || self.cells + row.len() > 524288 || self.values.len() >= 65536 {
@@ -162,7 +192,38 @@ impl Arrays {
         }
         self.cells += row.len();
         let id = self.values.len();
+        let len = row.len();
         self.values.push(row);
-        Ok(id as i64)
+        self.view(id, len)
     }
+    fn view(&mut self, id: usize, len: usize) -> Res<i64> {
+        if self.views.len() >= 65536 {
+            return Err("unknown: array budget exhausted".into());
+        }
+        let handle = self.views.len();
+        self.views.push((id, len));
+        Ok(handle as i64)
+    }
+}
+impl Fn {
+    pub const ALL: &'static [Self] = &[
+        Self::Ints,
+        Self::Floats,
+        Self::Len,
+        Self::Get,
+        Self::Set,
+        Self::Push,
+        Self::Pop,
+        Self::Real,
+        Self::Trunc,
+        Self::Sqrt,
+        Self::Pow,
+        Self::Abs,
+        Self::Min,
+        Self::Max,
+        Self::Format,
+        Self::Thaw,
+        Self::Write,
+        Self::Freeze,
+    ];
 }

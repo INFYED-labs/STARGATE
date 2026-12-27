@@ -22,7 +22,21 @@ pub fn evaluate_at(
     fuel: u64,
     clock: Option<i64>,
 ) -> Res<Output> {
+    evaluate_with_port(p, input, data, fuel, clock, None)
+}
+pub fn evaluate_with_port(
+    p: &Program,
+    input: Option<i64>,
+    data: Option<&[u8]>,
+    fuel: u64,
+    clock: Option<i64>,
+    port: Option<u16>,
+) -> Res<Output> {
     let mut budget = Budget {
+        network: net::Network {
+            port,
+            pending: vec![],
+        },
         clock,
         fuel,
         work: 16777216,
@@ -30,12 +44,16 @@ pub fn evaluate_at(
     run(p, input, data, &mut budget)
 }
 struct Budget {
+    network: net::Network,
     clock: Option<i64>,
     fuel: u64,
     work: usize,
 }
 fn run(p: &Program, input: Option<i64>, data: Option<&[u8]>, budget: &mut Budget) -> Res<Output> {
     let entry = &p.units[p.entry];
+    if entry.net && budget.network.port.is_none() {
+        return Err("denied: missing network grant".into());
+    }
     if entry.clock && budget.clock.is_none() {
         return Err("denied: missing clock grant".into());
     }
@@ -71,6 +89,7 @@ pub fn sweep(p: &Program, lo: i64, hi: i64) -> Res<u64> {
     }
     let mut budget = Budget {
         fuel: 1000000,
+        network: Default::default(),
         clock: None,
         work: 16777216,
     };
@@ -112,6 +131,8 @@ fn call(
             Op::Bytes(i, f, args) => slots[*i] = arena.apply(*f, args, &slots, &mut budget.work)?,
             Op::Const(i, n) => slots[*i] = *n,
             Op::Move(i, j) => slots[*i] = slots[*j],
+            Op::Post(i, j) => slots[*i] = budget.network.post(arena.get(slots[*j])?)?,
+            Op::Wait(i, j) => slots[*i] = arena.push(&budget.network.wait(slots[*j])?)?,
             Op::Clock(i) => slots[*i] = budget.clock.ok_or("denied: missing clock grant")?,
             Op::Input(i) => slots[*i] = input.ok_or("denied")?,
             Op::Binary(i, k, l, r) if u.types[*l] == Ty::F64 => {
