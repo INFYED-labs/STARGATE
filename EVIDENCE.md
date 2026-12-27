@@ -42,3 +42,10 @@ Protocol v1: `inspect FILE` JSON lists gate names, argument and return types, ef
 
 ## 6–7 — not complete
 No acceptance apps or self-hosting. No independent hidden suite, cross-language compiler proof, formal security review or AI token/repair metrics. cargo-audit unavailable and offline install failed; lockfile and cargo metadata show no third-party crates. Does not audit toolchain or OS. These measurements predate the browser playground. They do not measure WebAssembly performance. Highest-value next gate: owner supplies an unseen task, expected results and at least one deliberately incorrect edit. Compare both paths against that oracle, then add dynamic native inputs and repeat. Before public release review naming conflicts, provenance, security, benchmark fairness and explicit owner approval.
+
+## 0.4 self-hosting subset and macOS app
+
+Fresh checks on 2026-12-27 (Apple silicon, Node 26.14, Rust 26.14.0): `node bootstrap/test.mjs` produces A == B == C at sha256 099a2ef93ffdaa6b92120c676aeeaa8214bdf392ffd385b293aedc2fca6700e1 (3161 bytes), and an independent program prints 2307 under both the Rust VM and SG1. The seed is the existing Rust compiler, not a STARGATE-built compiler; no hardcoded answers, compiler builtins or host parsing were used. This is a fixed point for a small subset, not a compiler for STARGATE.
+
+`bash mac/test.sh fixture` passes all eleven checks, including visible output before exit, incremental reply, split UTF-8, failure, cancellation, opt-in history and the AppKit harness. It writes screenshots under `target/mac-test-fixture/`. Real-endpoint streaming is not verified in CI and remains unverified; the fixture is a process test, not a model.
+
