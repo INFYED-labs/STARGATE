@@ -1,28 +1,53 @@
 #![forbid(unsafe_code)]
 mod agent;
+mod modules;
+mod net;
+pub use modules::resolve;
 mod bytes;
 mod front;
-pub use agent::{inspect, propose};
+mod numeric;
+pub use agent::{inspect, inspect_linked, propose, propose_with};
 mod native;
+mod support;
 pub use native::{llvm, llvm_cli};
+pub use support::NativeState;
 mod lower;
 mod vm;
-pub use lower::compile;
-pub use vm::{Output, evaluate, execute, sweep};
+pub use lower::{compile, compile_linked};
+pub use vm::{Output, evaluate, evaluate_at, evaluate_with_port, execute, sweep};
 pub const DATA_LIMIT: usize = 65536;
 type Res<T> = Result<T, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ty {
     Int,
+    F64,
+    Ticket,
+    IBuf,
+    FBuf,
+    Dict,
+    Json,
+    Record(usize),
+    Ints,
+    Floats,
     Bit,
     Parcel,
     Bytes,
 }
+impl Ty {
+    fn linear(self) -> bool {
+        matches!(self, Self::Parcel | Self::Ticket | Self::IBuf | Self::FBuf)
+    }
+}
 type Slot = usize;
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Op {
     Const(Slot, i64),
     Input(Slot),
+    Clock(Slot),
+    Post(Slot, Slot),
+    Spawn(Slot, usize, Slot),
+    Wait(Slot, Slot),
+    Numeric(Slot, numeric::Fn, Vec<Slot>),
     Literal(Slot, Vec<u8>),
     Bytes(Slot, bytes::Fn, Vec<Slot>),
     Move(Slot, Slot),
@@ -35,7 +60,7 @@ enum Op {
     Return(Slot),
     Fail(i64),
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Unit {
     name: String,
     arity: usize,
@@ -44,10 +69,13 @@ struct Unit {
     ret: Ty,
     input: bool,
     data: bool,
+    clock: bool,
+    net: bool,
+    tasks: bool,
     code: Vec<Op>,
     header: usize,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Program {
     units: Vec<Unit>,
     entry: usize,

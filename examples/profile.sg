@@ -1,0 +1,8 @@
+struct Entry(key:bytes,weight:f64);
+
+gate main()->bytes ! data {
+    j := json(data());
+    row := Entry(text(pointer(j,"/key")),real(parse(dump(pointer(j,"/weight")))) / 10.0);
+    table := put(dict(),Entry_key(row),format(Entry_weight(row)));
+    _ => give lookup(table,Entry_key(row));
+}

@@ -78,6 +78,40 @@ impl Emitter {
             }
         }
     }
+    fn real(&mut self, op: &str, l: Slot, r: Slot) -> String {
+        let a = self.load(l);
+        let b = self.load(r);
+        let a = self.temp(format!("bitcast i64 {a} to double"));
+        let b = self.temp(format!("bitcast i64 {b} to double"));
+        let code = match op {
+            "+" => "fadd",
+            "-" => "fsub",
+            "*" => "fmul",
+            "/" => "fdiv",
+            "%" => "frem",
+            "==" => "fcmp oeq",
+            "!=" => "fcmp une",
+            "<" => "fcmp olt",
+            "<=" => "fcmp ole",
+            ">" => "fcmp ogt",
+            ">=" => "fcmp oge",
+            _ => unreachable!(),
+        };
+        let v = self.temp(format!("{code} double {a}, {b}"));
+        if code.starts_with("fcmp") {
+            self.temp(format!("zext i1 {v} to i64"))
+        } else {
+            self.temp(format!("bitcast double {v} to i64"))
+        }
+    }
+    fn primitive(&mut self, dst: Slot, group: i32, code: i32, args: &[Slot]) {
+        for &arg in args {
+            let v = self.load(arg);
+            writeln!(self.out, "  call void @sg03_arg(i64 {v})").expect("string write")
+        }
+        let result = self.temp(format!("call i64 @sg03_apply(i32 {group}, i32 {code})"));
+        self.store(dst, result)
+    }
     fn gate(&mut self, id: usize, u: &Unit) {
         macro_rules! line{($($x:tt)*)=>{writeln!(self.out,$($x)*).expect("string write")}}
         let params = (0..u.arity)
@@ -101,13 +135,25 @@ impl Emitter {
                     let v = self.temp("load i64, ptr @grant".into());
                     self.store(*i, v)
                 }
-                Op::Literal(..) | Op::Bytes(..) => unreachable!(),
+                Op::Spawn(..) | Op::Post(..) | Op::Wait(..) | Op::Clock(..) => unreachable!(),
+                Op::Numeric(i, f, args) => self.primitive(*i, 0, *f as i32, args),
+                Op::Bytes(i, f, args) => self.primitive(*i, 1, *f as i32, args),
+                Op::Literal(i, bytes) => {
+                    for byte in bytes {
+                        line!("  call void @sg03_arg(i64 {byte})")
+                    }
+                    self.primitive(*i, 2, 0, &[])
+                }
                 Op::Move(i, j) => {
                     let v = self.load(*j);
                     self.store(*i, v)
                 }
                 Op::Binary(i, k, l, r) => {
-                    let v = self.binary(k, *l, *r);
+                    let v = if u.types[*l] == Ty::F64 {
+                        self.real(k, *l, *r)
+                    } else {
+                        self.binary(k, *l, *r)
+                    };
                     self.store(*i, v)
                 }
                 Op::Call(i, j, args) => {
@@ -172,21 +218,52 @@ impl Emitter {
     }
 }
 pub fn llvm(p: &Program) -> Res<String> {
-    if p.units.iter().any(|u| u.input) {
-        return Err("pure LLVM profile excludes ! input".into());
+    if p.units.iter().any(|u| u.input || u.data) {
+        return Err("pure LLVM profile excludes ! input and ! data".into());
     }
     llvm_cli(p)
 }
 pub fn llvm_cli(p: &Program) -> Res<String> {
-    if p.units
-        .iter()
-        .any(|u| u.data || u.ret == Ty::Bytes || u.types.contains(&Ty::Bytes))
-    {
-        return Err("bytes require the VM or playground; use run".into());
+    if p.units.iter().any(|u| u.tasks) {
+        return Err("tasks require the CLI VM".into());
     }
-
+    if p.units.iter().any(|u| u.net) {
+        return Err("network requires the CLI VM".into());
+    }
+    if p.units.iter().any(|u| u.clock) {
+        return Err("clock requires the VM".into());
+    }
+    if p.units[p.entry].data && p.units[p.entry].input {
+        return Err("native: cannot combine stdin and integer grants".into());
+    }
     let mut e = Emitter::default();
     e.out.push_str(PRELUDE);
+    e.out
+        .push_str("declare void @sg03_arg(i64)\ndeclare i64 @sg03_apply(i32,i32)\n");
+    if p.units[p.entry].data {
+        e.out.push_str(
+            r#"@stdin_flag = private constant [8 x i8] c"--stdin\00"
+declare i32 @strcmp(ptr,ptr)
+define internal void @read_stdin(i32 %argc,ptr %argv){
+entry:
+  %ok = icmp eq i32 %argc, 2
+  br i1 %ok, label %flag, label %deny
+flag:
+  %addr = getelementptr ptr, ptr %argv, i64 1
+  %arg = load ptr, ptr %addr
+  %same = call i32 @strcmp(ptr %arg, ptr @stdin_flag)
+  %allow = icmp eq i32 %same, 0
+  br i1 %allow, label %read, label %deny
+read:
+  call i64 @sg03_apply(i32 5,i32 0)
+  ret void
+deny:
+  call void @exit(i32 27)
+  unreachable
+}
+"#,
+        )
+    }
     if p.units.iter().any(|u| u.input) {
         e.out.push_str(include_str!("argv.ll"))
     }
@@ -198,6 +275,26 @@ pub fn llvm_cli(p: &Program) -> Res<String> {
     for (i, u) in p.units.iter().enumerate() {
         e.gate(i, u)
     }
-    writeln!(e.out,"define i32 @main(i32 %argc, ptr %argv) {{\n  {init}\n  %r = call i64 @g{}()\n  call i32 (ptr, ...) @printf(ptr @fmt, i64 %r)\n  ret i32 0\n}}",p.entry).expect("string write");
+    let entry = &p.units[p.entry];
+    writeln!(e.out, "define i32 @main(i32 %argc, ptr %argv) {{\n  {init}").expect("string write");
+    if entry.data {
+        e.out
+            .push_str("  call void @read_stdin(i32 %argc,ptr %argv)\n");
+    }
+    writeln!(e.out, "  %r = call i64 @g{}()", p.entry).expect("string write");
+    match entry.ret {
+        Ty::F64 | Ty::Bytes => {
+            let ty = if entry.ret == Ty::F64 { 3 } else { 4 };
+            writeln!(
+                e.out,
+                "  call void @sg03_arg(i64 %r)\n  call i64 @sg03_apply(i32 {ty},i32 0)"
+            )
+            .expect("string write");
+        }
+        _ => e
+            .out
+            .push_str("  call i32 (ptr, ...) @printf(ptr @fmt, i64 %r)\n"),
+    }
+    e.out.push_str("  ret i32 0\n}\n");
     Ok(e.out)
 }

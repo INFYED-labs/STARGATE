@@ -1,0 +1,15 @@
+import actions;
+# The model chooses one action. Only STARGATE executes the arithmetic.
+gate main() -> bytes ! data ! net {
+    j := json(data());
+    goal := text(pointer(j,"/goal"));
+    start := "{\"model\":\"local\",\"temperature\":0,\"max_tokens\":8,\"messages\":[{\"role\":\"system\",\"content\":\"Choose the operation. Respond ONLY with ADD for addition, MUL for multiplication (including length times width), SUB for subtraction, or NONE for anything else. Division, ratios, averages and unrelated tasks are unsupported: NONE.\"},{\"role\":\"user\",\"content\":\"Compute the quotient\"},{\"role\":\"assistant\",\"content\":\"NONE\"},{\"role\":\"user\",\"content\":\"Compute the area from length and width\"},{\"role\":\"assistant\",\"content\":\"MUL\"},{\"role\":\"user\",\"content\":\"Play music\"},{\"role\":\"assistant\",\"content\":\"NONE\"},{\"role\":\"user\",\"content\":\"Find their product\"},{\"role\":\"assistant\",\"content\":\"MUL\"},{\"role\":\"user\",\"content\":\"Write a story\"},{\"role\":\"assistant\",\"content\":\"NONE\"},{\"role\":\"user\",\"content\":";
+    body := join(start,join(quote(goal),"}]}"));
+    a := parse(dump(pointer(j,"/a")));
+    b := parse(dump(pointer(j,"/b")));
+    ticket := post(body);
+    task := Job(goal,a,b);
+    response := json(await(ticket));
+    action := trim(text(pointer(response,"/choices/0/message/content")));
+    _ => give decide(action,task);
+}

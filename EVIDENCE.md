@@ -1,3 +1,19 @@
+# 0.4 development checks · Apple Silicon macOS
+
+- 46 Rust integration tests and 14 extended native/VM comparisons passed locally. `node tests/projects.mjs` produced 128 modules and 393 gates; the previous limit rejected the project; linked inspection, VM and compiled executable now agree on 16512. Synthetic scaling evidence, not production certification.
+- `node tests/chat.mjs` uses a loopback fixture that waits for the first visible token before completing. It splits a multibyte character, rejects changed ports and tests five failed turns without a history change. Separate manual test with Qwen2.5 1.5B Q4_K_M under llama.cpp: a fresh process recalled ORBIT from an earlier turn. This tests context replay, not training.
+- Pure workers are bounded and use copies. Errors and fuel exhaustion propagate on await. The rebuilt Wasm passed the smoke suite; the playground ran at 375, 390 and 1280 px. Worker threads and local memory are not browser features.
+- Inherited: OS threads, curl HTTP transport, SSE, Rust, LLVM and JSON. The task effect and ticket integration are implemented in this compiler; no claim of research novelty. No security certification or unlimited-scale guarantee. Earlier version-specific results below are historical.
+
+# 0.3 extended development snapshot — Apple Silicon macOS
+
+Baseline `a935a67` exhausted the cell budget at 1,024 sequential pushes. New prefix views reached 50,000 (`tests/extended.rs`); the separate buffer test does 50,000 in-place writes and checks the original snapshot. Single samples for 512 appends: 231 µs baseline vs 21 µs after; not a controlled performance study. Old 10,000-tick exhaustion fixture now runs out of fuel first; the test supplies 100,000 ticks to hit the unchanged 65,536 array-view limit. Native rank formerly rejected; it now checks for LLVM fdiv and the binary runs against independent expected outputs.
+
+- 44 Rust integration tests. `node tests/native-profile.mjs`: 14 CLI VM vs ARM64 vs expected cases. Both paths share primitives, so agreement is not a compiler proof. Async test server withholds replies until both requests arrive. WebAssembly import check and smoke tests, desktop and mobile browser checks. No x86 test, no dependency advisory clearance.
+- `node tests/model.mjs PORT`: 12/12 regression cases on local Qwen2.5 1.5B Q4_K_M via llama.cpp, CPU, context 1024, deterministic sampling requested. The first prompt treated a joke as addition, a subsequent one over-refused. On eight new prompts the next version missed rectangle area and division. Final examples and explicit unsupported-operation filter were adjusted using these results: this is not a blind accuracy estimate. The model is not bundled. Misrouting, paraphrases and prompt injection remain possible. This test agent has no arbitrary tools.
+- Inherited: Rust, LLVM, serde_json, standard linear ownership concepts, HTTP, JSON Pointer and local model inference. Project work: gate language integration, snapshot/buffer split, linear request tickets and scalar ABI lowering. No claim of novel theory.
+- Rollback: use a separate checkout at a935a67 and rebuild. Keep the CLI together with its matching runtime. No remote release in this milestone.
+
 # Historical 0.1 local milestone record (before the 0.2 candidate)
 
 ## 0 — invention and design
@@ -26,3 +42,9 @@ Protocol v1: `inspect FILE` JSON lists gate names, argument and return types, ef
 
 ## 6–7 — not complete
 No acceptance apps or self-hosting. No independent hidden suite, cross-language compiler proof, formal security review or AI token/repair metrics. cargo-audit unavailable and offline install failed; lockfile and cargo metadata show no third-party crates. Does not audit toolchain or OS. These measurements predate the browser playground. They do not measure WebAssembly performance. Highest-value next gate: owner supplies an unseen task, expected results and at least one deliberately incorrect edit. Compare both paths against that oracle, then add dynamic native inputs and repeat. Before public release review naming conflicts, provenance, security, benchmark fairness and explicit owner approval.
+
+## 0.4 self-hosting subset and macOS app
+
+Fresh checks on 2026-12-27 (Apple silicon, Node 26.14, Rust 26.14.0): `node bootstrap/test.mjs` produces A == B == C at sha256 099a2ef93ffdaa6b92120c676aeeaa8214bdf392ffd385b293aedc2fca6700e1 (3161 bytes), and an independent program prints 2307 under both the Rust VM and SG1. The seed is the existing Rust compiler, not a STARGATE-built compiler; no hardcoded answers, compiler builtins or host parsing were used. This is a fixed point for a small subset, not a compiler for STARGATE.
+
+`bash mac/test.sh fixture` passes all eleven checks, including visible output before exit, incremental reply, split UTF-8, failure, cancellation, opt-in history and the AppKit harness. It writes screenshots under `target/mac-test-fixture/`. Real-endpoint streaming is not verified in CI and remains unverified; the fixture is a process test, not a model.

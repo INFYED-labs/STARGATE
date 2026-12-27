@@ -3,6 +3,7 @@ use crate::{Res, Ty};
 #[derive(Debug)]
 pub enum Expr {
     Num(i64),
+    Real(f64),
     Literal(Vec<u8>),
     Bit(bool),
     Name(String),
@@ -20,6 +21,9 @@ pub struct Gate {
     pub ret: Ty,
     pub input: bool,
     pub data: bool,
+    pub clock: bool,
+    pub net: bool,
+    pub tasks: bool,
     pub enter: Option<Expr>,
     pub hold: Option<Expr>,
     pub leave: Option<Expr>,
@@ -29,8 +33,16 @@ pub struct Gate {
 }
 
 pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
-    if s.len() > 65536 || !s.is_ascii() {
-        return Err("source: require ASCII, at most 65536 bytes".into());
+    tokenize(s, false)
+}
+fn tokenize(s: &str, linked: bool) -> Res<Vec<(&str, usize)>> {
+    let (bytes, count) = if linked {
+        (1048576, 131072)
+    } else {
+        (65536, 8192)
+    };
+    if s.len() > bytes || !s.is_ascii() {
+        return Err(format!("source: require ASCII, at most {bytes} bytes"));
     }
     let b = s.as_bytes();
     let mut i = 0;
@@ -72,7 +84,13 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
             }
             b'0'..=b'9' => {
                 while i < b.len() && b[i].is_ascii_digit() {
-                    i += 1
+                    i += 1;
+                }
+                if b.get(i) == Some(&b'.') && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                    i += 1;
+                    while i < b.len() && b[i].is_ascii_digit() {
+                        i += 1;
+                    }
                 }
             }
             _ if matches!(
@@ -85,7 +103,7 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
             _ if b"(){}:;,!_+-*/%<>".contains(&c) => (),
             _ => return Err(format!("byte {start}: invalid character")),
         }
-        if i - start > (if c == b'"' { 4096 } else { 80 }) || tokens.len() >= 8192 {
+        if i - start > (if c == b'"' { 4096 } else { 80 }) || tokens.len() >= count {
             return Err(format!("byte {start}: token limit"));
         }
         tokens.push((&s[start..i], start));
@@ -93,7 +111,13 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
     tokens.push(("", s.len()));
     Ok(tokens)
 }
+#[derive(Default)]
+pub struct Schema {
+    pub names: Vec<String>,
+    pub fields: Vec<Vec<(String, Ty)>>,
+}
 struct Parser<'a> {
+    schema: Schema,
     tokens: Vec<(&'a str, usize)>,
     i: usize,
 }
@@ -146,11 +170,24 @@ impl<'a> Parser<'a> {
     }
     fn ty(&mut self) -> Res<Ty> {
         let t = match self.peek() {
+            "dict" => Ty::Dict,
+            "json" => Ty::Json,
             "int" => Ty::Int,
+            "ints" => Ty::Ints,
+            "floats" => Ty::Floats,
+            "f64" => Ty::F64,
             "bit" => Ty::Bit,
+            "ibuf" => Ty::IBuf,
+            "fbuf" => Ty::FBuf,
             "parcel" => Ty::Parcel,
             "bytes" => Ty::Bytes,
-            _ => return Err("expected type".into()),
+            n => Ty::Record(
+                self.schema
+                    .names
+                    .iter()
+                    .position(|x| x == n)
+                    .ok_or("expected type")?,
+            ),
         };
         self.i += 1;
         Ok(t)
@@ -208,6 +245,10 @@ impl<'a> Parser<'a> {
                     })
                 }
                 Expr::Literal(v)
+            }
+            s if s.starts_with(|c: char| c.is_ascii_digit()) && s.contains('.') => {
+                self.i += 1;
+                Expr::Real(s.parse().map_err(|_| "invalid decimal")?)
             }
             s if s.starts_with(|c: char| c.is_ascii_digit()) => Expr::Num(self.number()?),
             s => {
@@ -276,13 +317,22 @@ impl<'a> Parser<'a> {
         let ret = self.ty()?;
         let mut input = false;
         let mut data = false;
+        let mut clock = false;
+        let mut net = false;
+        let mut tasks = false;
         while self.eat("!") {
             if self.eat("input") && !input {
                 input = true
             } else if self.eat("data") && !data {
                 data = true
+            } else if self.eat("clock") && !clock {
+                clock = true
+            } else if self.eat("net") && !net {
+                net = true
+            } else if self.eat("tasks") && !tasks {
+                tasks = true
             } else {
-                return Err("expected unique ! input or ! data".into());
+                return Err("expected unique ! input, ! data, ! net, ! tasks or ! clock".into());
             }
         }
         let enter = self.clause("enter")?;
@@ -329,6 +379,9 @@ impl<'a> Parser<'a> {
             ret,
             input,
             data,
+            clock,
+            net,
+            tasks,
             enter,
             hold,
             leave,
@@ -339,13 +392,45 @@ impl<'a> Parser<'a> {
     }
 }
 pub fn parse(s: &str) -> Res<Vec<Gate>> {
+    Ok(module(s, false)?.1)
+}
+pub fn module(s: &str, linked: bool) -> Res<(Schema, Vec<Gate>)> {
     let mut p = Parser {
-        tokens: lex(s)?,
+        schema: Schema::default(),
+        tokens: tokenize(s, linked)?,
         i: 0,
     };
     let mut gates = vec![];
     while !p.peek().is_empty() {
-        if gates.len() >= 64 {
+        if p.eat("struct") {
+            let name = p.id()?;
+            if !name.starts_with(|c: char| c.is_ascii_uppercase())
+                || p.schema.names.contains(&name)
+                || p.schema.names.len() >= 64
+            {
+                return Err("expected unique capitalized struct name (max 64)".into());
+            }
+            p.need("(")?;
+            let mut fields = Vec::new();
+            loop {
+                let key = p.id()?;
+                p.need(":")?;
+                let t = p.ty()?;
+                if t.linear() || fields.iter().any(|(k, _)| k == &key) || fields.len() >= 64 {
+                    return Err("invalid or duplicate struct field".into());
+                }
+                fields.push((key, t));
+                if p.eat(")") {
+                    break;
+                }
+                p.need(",")?;
+            }
+            p.need(";")?;
+            p.schema.names.push(name);
+            p.schema.fields.push(fields);
+            continue;
+        }
+        if gates.len() >= if linked { 512 } else { 64 } {
             return Err("gate limit".into());
         }
         gates.push(
@@ -353,5 +438,5 @@ pub fn parse(s: &str) -> Res<Vec<Gate>> {
                 .map_err(|e| format!("byte {}: {e}", p.tokens[p.i].1))?,
         )
     }
-    Ok(gates)
+    Ok((p.schema, gates))
 }

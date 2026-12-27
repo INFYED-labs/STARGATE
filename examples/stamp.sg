@@ -1,0 +1,5 @@
+# The host decides the time snapshot, the data and where (if anywhere) to save it.
+gate main() -> bytes ! clock ! data {
+    prefix := join(decimal(clock()), ": ");
+    _ => give join(prefix, trim(data()));
+}

@@ -1,0 +1,9 @@
+gate reverse(s: bytes, n: int, out: bytes) -> bytes {
+    n == 0 => give out;
+    _ => next(s, n - 1, join(out, byte(at(s, n - 1))));
+}
+
+gate main() -> bytes ! data {
+    x := data();
+    _ => give reverse(x, len(x), "");
+}

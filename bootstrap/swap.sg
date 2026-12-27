@@ -1,0 +1,8 @@
+gate step(a: int, b: int, n: int) -> int {
+    n == 0 => give (a * 100) + b;
+    _ => next(b, a, n - 1);
+}
+
+gate main() -> int {
+    _ => give step(7, 23, 3);
+}

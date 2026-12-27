@@ -1,0 +1,181 @@
+gate skip(s: bytes, i: int) -> int {
+    at(s, i) <= 32 => next(s, i + 1);
+    _ => give i;
+}
+
+gate word(s: bytes, i: int) -> int {
+    c := at(s, i);
+    c < 48 => give i;
+    c <= 57 => next(s, i + 1);
+    c < 65 => give i;
+    c <= 90 => next(s, i + 1);
+    c == 95 => next(s, i + 1);
+    c < 97 => give i;
+    c <= 122 => next(s, i + 1);
+    _ => give i;
+}
+
+gate stringEnd(s: bytes, i: int) -> int {
+    c := at(s, i);
+    c == 34 => give i + 1;
+    c == 92 => fail 11;
+    c < 32 => fail 11;
+    c > 126 => fail 11;
+    _ => next(s, i + 1);
+}
+
+gate scan(s: bytes, i: int) -> int {
+    c := at(s, i);
+    pair := slice(s, i, i + 2);
+    c == 34 => give stringEnd(s, i + 1);
+    pair == "=>" => give i + 2;
+    pair == "!=" => give i + 2;
+    pair == "==" => give i + 2;
+    pair == "<=" => give i + 2;
+    pair == ">=" => give i + 2;
+    c < 48 => give i + 1;
+    c == 59 => give i + 1;
+    c == 60 => give i + 1;
+    c == 62 => give i + 1;
+    _ => give word(s, i);
+}
+
+gate record(tag: bytes, x: bytes) -> bytes {
+    _ => give join(tag, join(byte(len(x)), x));
+}
+
+gate packAt(i: int, code: bytes) -> bytes {
+    _ => give join(join(byte(i / 256), byte(i % 256)), code);
+}
+
+gate pos(x: bytes) -> int {
+    _ => give (at(x, 0) * 256) + at(x, 1);
+}
+
+gate body(x: bytes) -> bytes {
+    _ => give slice(x, 2, len(x));
+}
+
+gate opcode(t: bytes) -> bytes {
+    t == "==" => give "=";
+    t == "!=" => give "!";
+    t == "<=" => give "[";
+    t == ">=" => give "]";
+    contains("+-*/%<>", t) => give t;
+    _ => give "";
+}
+
+gate atom(t: bytes) -> bytes {
+    c := at(t, 0);
+    c == 34 => give record("B", slice(t, 1, len(t) - 1));
+    c < 48 => fail 12;
+    c <= 57 => give join("I", packAt(parse(t), ""));
+    t == "_" => give "T";
+    t == "true" => give "T";
+    t == "false" => give "Z";
+    _ => give record("L", t);
+}
+
+gate frame(call: bytes, op: bytes, stack: bytes) -> bytes {
+    saved := record(call, op);
+    _ => give join(byte(len(call)), join(saved, stack));
+}
+
+gate closeExpr(i: int, stack: bytes, out: bytes, op: bytes) -> bytes {
+    len(stack) != 2 => fail 20;
+    len(out) == 0 => fail 21;
+    _ => give packAt(i, join(out, op));
+}
+
+gate expr(s: bytes, start: int, stack: bytes, op: bytes, out: bytes) -> bytes {
+    i := skip(s, start);
+    j := scan(s, i);
+    t := slice(s, i, j);
+    bin := opcode(t);
+    n := at(stack, 0) + 1;
+    m := (n + 1) + at(stack, n);
+    j == i => fail 13;
+    t == "(" => next(s, j, frame("", op, stack), "", out);
+    t == ")" => next(s, j, slice(stack, m, len(stack)), slice(stack, n + 1, m), join(join(out, op), slice(stack, 1, n)));
+    t == "," => next(s, j, stack, "", join(out, op));
+    t == ";" => give closeExpr(i, stack, out, op);
+    t == "=>" => give closeExpr(i, stack, out, op);
+    (len(bin) + len(op)) > 1 => fail 19;
+    len(bin) > 0 => next(s, j, stack, bin, out);
+    at(s, j) == 40 => next(s, j + 1, frame(record("C", t), op, stack), "", out);
+    _ => next(s, j, stack, op, join(out, atom(t)));
+}
+
+gate readExpr(s: bytes, i: int) -> bytes {
+    _ => give expr(s, i, join(byte(0), byte(0)), "", "");
+}
+
+gate finish(s: bytes, i: int, end: bytes) -> bytes {
+    e := readExpr(s, i);
+    p := pos(e);
+    at(s, p) != 59 => fail 14;
+    _ => give packAt(p + 1, join(body(e), end));
+}
+
+gate action(s: bytes, i: int) -> bytes {
+    j := word(s, i);
+    t := slice(s, i, j);
+    t == "give" => give finish(s, j, "R");
+    t == "next" => give finish(s, j, "N");
+    t == "fail" => give finish(s, j, "F");
+    _ => fail 15;
+}
+
+gate arm(s: bytes, i: int) -> bytes {
+    g := readExpr(s, i);
+    p := pos(g);
+    a := action(s, skip(s, p + 2));
+    slice(s, p, p + 2) != "=>" => fail 16;
+    _ => give packAt(pos(a), join(body(g), join("?", body(a))));
+}
+
+gate statement(s: bytes, i: int) -> bytes {
+    j := word(s, i);
+    k := skip(s, j);
+    slice(s, k, k + 2) == ":=" => give finish(s, k + 2, record("S", slice(s, i, j)));
+    _ => give arm(s, i);
+}
+
+gate rows(s: bytes, i: int, out: bytes) -> bytes {
+    r := statement(s, i);
+    j := skip(s, pos(r));
+    code := join(out, body(r));
+    at(s, j) == 125 => give packAt(j + 1, join(code, "E"));
+    _ => next(s, j, code);
+}
+
+gate signature(s: bytes, start: int, code: bytes) -> bytes {
+    i := skip(s, start);
+    j := word(s, i);
+    k := skip(s, j);
+    t := slice(s, i, j);
+    at(s, i) == 123 => give rows(s, skip(s, i + 1), code);
+    at(s, k) == 58 => next(s, k + 1, join(code, record("P", t)));
+    i == j => next(s, i + 1, code);
+    t == "int" => next(s, j, code);
+    t == "bytes" => next(s, j, code);
+    t == "bit" => next(s, j, code);
+    t == "data" => next(s, j, code);
+    _ => fail 17;
+}
+
+gate module(s: bytes, start: int, out: bytes) -> bytes {
+    i := skip(s, start);
+    j := skip(s, i + 4);
+    k := word(s, j);
+    g := signature(s, k, record("G", slice(s, j, k)));
+    p := skip(s, pos(g));
+    code := join(out, body(g));
+    slice(s, i, i + 4) != "gate" => fail 18;
+    p == (len(s) - 6) => give code;
+    _ => next(s, p, code);
+}
+
+gate main() -> bytes ! data {
+    _ => give module(join(data(), "~~~~~~"), 0, "SG1");
+}
