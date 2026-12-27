@@ -176,9 +176,36 @@ impl Builder<'_> {
                     return Err("call in predicate".into());
                 }
                 match n.as_str() {
+                    "spawn" => {
+                        let [Expr::Name(worker), arg] = xs.as_slice() else {
+                            return Err("expected spawn(gate, bytes)".into());
+                        };
+                        if !self.u.tasks {
+                            return Err("spawn requires ! tasks".into());
+                        }
+                        let (id, f) = self
+                            .prior
+                            .iter()
+                            .enumerate()
+                            .find(|(_, f)| &f.name == worker)
+                            .ok_or("unknown worker")?;
+                        if f.tasks
+                            || f.net
+                            || f.input
+                            || f.data
+                            || f.clock
+                            || f.types[..f.arity] != [Ty::Bytes]
+                            || f.ret != Ty::Bytes
+                        {
+                            return Err("worker must be a pure (bytes) -> bytes gate".into());
+                        }
+                        let src = self.expr(arg, false)?;
+                        self.expect(src, Ty::Bytes)?;
+                        Op::Spawn(self.slot(Ty::Ticket)?, id, src)
+                    }
                     "post" | "await" => {
-                        if !self.u.net {
-                            return Err("post/await require ! net".into());
+                        if !self.u.net && (n == "post" || !self.u.tasks) {
+                            return Err("post requires ! net; await needs ! net or ! tasks".into());
                         }
                         if n == "post" {
                             let src = self.args(xs, &[Ty::Bytes])?[0];
@@ -216,6 +243,9 @@ impl Builder<'_> {
                             .enumerate()
                             .find(|(_, f)| f.name == *n)
                             .ok_or_else(|| format!("unknown or forward call {n}"))?;
+                        if f.tasks && !self.u.tasks {
+                            return Err(format!("{n} requires ! tasks"));
+                        }
                         if f.net && !self.u.net {
                             return Err(format!("{n} requires ! net"));
                         }
@@ -320,9 +350,16 @@ impl Builder<'_> {
     }
 }
 pub fn compile(s: &str) -> Res<Program> {
+    compile_profile(s, false)
+}
+pub fn compile_linked(s: &str) -> Res<Program> {
+    compile_profile(s, true)
+}
+fn compile_profile(s: &str, linked: bool) -> Res<Program> {
+    let mut depths: Vec<usize> = Vec::new();
     let mut units: Vec<Unit> = vec![];
     let mut warnings = vec![];
-    let (schema, gates) = front::module(s)?;
+    let (schema, gates) = front::module(s, linked)?;
     let mut records = BTreeMap::new();
     for (i, n) in schema.names.iter().enumerate() {
         if records.insert(n.clone(), (i, None)).is_some() {
@@ -341,7 +378,7 @@ pub fn compile(s: &str) -> Res<Program> {
         if units.iter().any(|u| u.name == g.name) {
             return Err(format!("duplicate gate {}", g.name));
         }
-        if matches!(g.name.as_str(), "clock" | "post" | "await")
+        if matches!(g.name.as_str(), "clock" | "post" | "await" | "spawn")
             || numeric::Fn::lookup(&g.name).is_some()
             || bytes::signature(&g.name).is_some()
         {
@@ -355,6 +392,7 @@ pub fn compile(s: &str) -> Res<Program> {
             data: g.data,
             clock: g.clock,
             net: g.net,
+            tasks: g.tasks,
             types: vec![],
             locals: vec![],
             code: vec![],
@@ -387,6 +425,19 @@ pub fn compile(s: &str) -> Res<Program> {
                 _ => {}
             }
         }
+        let depth = 1 + unit
+            .code
+            .iter()
+            .filter_map(|op| match op {
+                Op::Call(_, j, _) => Some(depths[*j]),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        if depth > 64 {
+            return Err("gate call depth exceeds 64".into());
+        }
+        depths.push(depth);
         units.push(unit);
     }
     let entry = units
@@ -403,7 +454,7 @@ pub fn compile(s: &str) -> Res<Program> {
             continue;
         }
         for op in &u.code {
-            if let Op::Call(_, j, _) = op {
+            if let Op::Call(_, j, _) | Op::Spawn(_, j, _) = op {
                 reachable.insert(*j);
             }
         }

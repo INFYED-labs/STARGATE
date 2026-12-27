@@ -13,7 +13,10 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo fetch --locked
       - run: cargo build --locked --offline --workspace --release
+      # Static commands only. Chat tests start a loopback fixture, not a live model.
       - run: node tests/native-profile.mjs
+      - run: node tests/projects.mjs
+      - run: node tests/chat.mjs
       - run: cargo fmt --check && rustfmt --edition 2024 --check web/bridge.rs
       - run: cargo clippy --locked --offline --all-targets -- -D warnings
       - run: cargo test --locked --offline --all-features

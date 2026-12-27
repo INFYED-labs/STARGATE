@@ -6,14 +6,14 @@ pub use modules::resolve;
 mod bytes;
 mod front;
 mod numeric;
-pub use agent::{inspect, propose, propose_with};
+pub use agent::{inspect, inspect_linked, propose, propose_with};
 mod native;
 mod support;
 pub use native::{llvm, llvm_cli};
 pub use support::NativeState;
 mod lower;
 mod vm;
-pub use lower::compile;
+pub use lower::{compile, compile_linked};
 pub use vm::{Output, evaluate, evaluate_at, evaluate_with_port, execute, sweep};
 pub const DATA_LIMIT: usize = 65536;
 type Res<T> = Result<T, String>;
@@ -39,12 +39,13 @@ impl Ty {
     }
 }
 type Slot = usize;
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Op {
     Const(Slot, i64),
     Input(Slot),
     Clock(Slot),
     Post(Slot, Slot),
+    Spawn(Slot, usize, Slot),
     Wait(Slot, Slot),
     Numeric(Slot, numeric::Fn, Vec<Slot>),
     Literal(Slot, Vec<u8>),
@@ -59,7 +60,7 @@ enum Op {
     Return(Slot),
     Fail(i64),
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Unit {
     name: String,
     arity: usize,
@@ -70,10 +71,11 @@ struct Unit {
     data: bool,
     clock: bool,
     net: bool,
+    tasks: bool,
     code: Vec<Op>,
     header: usize,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Program {
     units: Vec<Unit>,
     entry: usize,

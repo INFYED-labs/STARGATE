@@ -7,7 +7,7 @@ pub fn resolve(source: &str, root: Option<&Path>) -> Res<String> {
         active: BTreeSet::new(),
         done: BTreeSet::new(),
         merged: String::new(),
-        remaining: 65536,
+        remaining: 1048576,
     };
     graph.visit(source)?;
     Ok(graph.merged)
@@ -38,7 +38,7 @@ impl Graph<'_> {
             if self.done.contains(name) {
                 continue;
             }
-            if self.active.len() + self.done.len() >= 32 {
+            if self.active.len() >= 32 || self.active.len() + self.done.len() >= 256 {
                 return Err("module count limit".into());
             }
             if !self.active.insert(name.to_string()) {

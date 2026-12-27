@@ -131,6 +131,36 @@ fn call(
             Op::Bytes(i, f, args) => slots[*i] = arena.apply(*f, args, &slots, &mut budget.work)?,
             Op::Const(i, n) => slots[*i] = *n,
             Op::Move(i, j) => slots[*i] = slots[*j],
+            Op::Spawn(i, worker, src) => {
+                // Reserve before scheduling: a worker cannot multiply a caller's fuel or work cap.
+                let fuel = (budget.fuel / 2).min(10000);
+                let work = (budget.work / 2).min(1048576);
+                budget.fuel -= fuel;
+                budget.work -= work;
+                let program = p.clone();
+                let worker = *worker;
+                let data = arena.get(slots[*src])?.to_vec();
+                slots[*i] = budget.network.spawn(move || {
+                    let mut local = Budget {
+                        network: Default::default(),
+                        clock: None,
+                        fuel,
+                        work,
+                    };
+                    let mut mem = bytes::Arena::default();
+                    let arg = mem.push(&data)?;
+                    let output = call(
+                        &program,
+                        worker,
+                        vec![arg],
+                        None,
+                        &mut local,
+                        &mut mem,
+                        &mut numeric::Arrays::default(),
+                    )?;
+                    Ok(mem.get(output)?.to_vec())
+                })?
+            }
             Op::Post(i, j) => slots[*i] = budget.network.post(arena.get(slots[*j])?)?,
             Op::Wait(i, j) => slots[*i] = arena.push(&budget.network.wait(slots[*j])?)?,
             Op::Clock(i) => slots[*i] = budget.clock.ok_or("denied: missing clock grant")?,

@@ -12,13 +12,20 @@ impl Network {
             .port
             .filter(|p| *p >= 1024)
             .ok_or("denied: missing network grant")?;
-        if self.pending.len() >= 4 {
-            return Err("unknown: request budget exhausted".into());
-        }
         let data = body.to_vec();
+        self.spawn(move || request(port, &data))
+    }
+    pub fn spawn(&mut self, work: impl FnOnce() -> Res<Vec<u8>> + Send + 'static) -> Res<i64> {
+        if self.pending.len() >= 4 {
+            return Err("unknown: task budget exhausted".into());
+        }
+        if cfg!(target_arch = "wasm32") {
+            return Err("tasks require the CLI VM".into());
+        }
         let id = self.pending.len();
         let task = std::thread::Builder::new()
-            .spawn(move || request(port, &data))
+            .stack_size(4 * 1024 * 1024)
+            .spawn(work)
             .map_err(|e| e.to_string())?;
         self.pending.push(Some(task));
         Ok(id as i64)
@@ -29,7 +36,7 @@ impl Network {
             .and_then(Option::take)
             .ok_or("invalid ticket")?
             .join()
-            .map_err(|_| "network worker failed")?
+            .map_err(|_| "task failed")?
     }
 }
 impl Drop for Network {

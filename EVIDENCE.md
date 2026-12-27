@@ -1,3 +1,10 @@
+# 0.4 development checks · Apple Silicon macOS
+
+- 46 Rust integration tests and 14 extended native/VM comparisons passed locally. `node tests/projects.mjs` produced 128 modules and 393 gates; the previous limit rejected the project; linked inspection, VM and compiled executable now agree on 16512. Synthetic scaling evidence, not production certification.
+- `node tests/chat.mjs` uses a loopback fixture that waits for the first visible token before completing. It splits a multibyte character, rejects changed ports and tests five failed turns without a history change. Separate manual test with Qwen2.5 1.5B Q4_K_M under llama.cpp: a fresh process recalled ORBIT from an earlier turn. This tests context replay, not training.
+- Pure workers are bounded and use copies. Errors and fuel exhaustion propagate on await. The rebuilt Wasm passed the smoke suite; the playground ran at 375, 390 and 1280 px. Worker threads and local memory are not browser features.
+- Inherited: OS threads, curl HTTP transport, SSE, Rust, LLVM and JSON. The task effect and ticket integration are implemented in this compiler; no claim of research novelty. No security certification or unlimited-scale guarantee. Earlier version-specific results below are historical.
+
 # 0.3 extended development snapshot — Apple Silicon macOS
 
 Baseline `a935a67` exhausted the cell budget at 1,024 sequential pushes. New prefix views reached 50,000 (`tests/extended.rs`); the separate buffer test does 50,000 in-place writes and checks the original snapshot. Single samples for 512 appends: 231 µs baseline vs 21 µs after; not a controlled performance study. Old 10,000-tick exhaustion fixture now runs out of fuel first; the test supplies 100,000 ticks to hit the unchanged 65,536 array-view limit. Native rank formerly rejected; it now checks for LLVM fdiv and the binary runs against independent expected outputs.

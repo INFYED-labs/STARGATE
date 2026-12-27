@@ -1,0 +1,11 @@
+gate countdown(n: int) -> int
+    enter n >= 0
+    hold n >= 0
+    leave result == 0 {
+    n == 0 => give n;
+    _ => next(n - 1);
+}
+
+gate main() -> int {
+    _ => give countdown(5);
+}

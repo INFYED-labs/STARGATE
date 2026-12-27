@@ -2,14 +2,24 @@ use super::*;
 use std::collections::BTreeSet;
 // JSON strings here contain only validated identifiers or printable AST debug text.
 pub fn inspect(s: &str) -> Res<String> {
-    let p = compile(s)?;
+    describe(s, false)
+}
+pub fn inspect_linked(s: &str) -> Res<String> {
+    describe(s, true)
+}
+fn describe(s: &str, linked: bool) -> Res<String> {
+    let p = if linked {
+        compile_linked(s)?
+    } else {
+        compile(s)?
+    };
     let mut rows = vec![];
-    for (g, u) in front::parse(s)?.iter().zip(&p.units) {
+    for (g, u) in front::module(s, linked)?.1.iter().zip(&p.units) {
         let calls = u
             .code
             .iter()
             .filter_map(|op| {
-                if let Op::Call(_, j, _) = op {
+                if let Op::Call(_, j, _) | Op::Spawn(_, j, _) = op {
                     Some(&p.units[*j].name)
                 } else {
                     None
@@ -35,7 +45,7 @@ pub fn inspect(s: &str) -> Res<String> {
             .collect::<Vec<_>>()
             .join(",");
         let clauses = [&g.enter, &g.hold, &g.leave].map(|x| format!("{x:?}"));
-        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"data":{},"clock":{},"net":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,u.data,u.clock,u.net,clauses[0],clauses[1],clauses[2],nodes.join(",")));
+        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"data":{},"clock":{},"net":{},"tasks":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,u.data,u.clock,u.net,u.tasks,clauses[0],clauses[1],clauses[2],nodes.join(",")));
     }
     Ok(format!(r#"{{"protocol":1,"gates":[{}]}}"#, rows.join(",")))
 }

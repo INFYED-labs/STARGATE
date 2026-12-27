@@ -23,6 +23,7 @@ pub struct Gate {
     pub data: bool,
     pub clock: bool,
     pub net: bool,
+    pub tasks: bool,
     pub enter: Option<Expr>,
     pub hold: Option<Expr>,
     pub leave: Option<Expr>,
@@ -32,8 +33,16 @@ pub struct Gate {
 }
 
 pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
-    if s.len() > 65536 || !s.is_ascii() {
-        return Err("source: require ASCII, at most 65536 bytes".into());
+    tokenize(s, false)
+}
+fn tokenize(s: &str, linked: bool) -> Res<Vec<(&str, usize)>> {
+    let (bytes, count) = if linked {
+        (1048576, 131072)
+    } else {
+        (65536, 8192)
+    };
+    if s.len() > bytes || !s.is_ascii() {
+        return Err(format!("source: require ASCII, at most {bytes} bytes"));
     }
     let b = s.as_bytes();
     let mut i = 0;
@@ -94,7 +103,7 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
             _ if b"(){}:;,!_+-*/%<>".contains(&c) => (),
             _ => return Err(format!("byte {start}: invalid character")),
         }
-        if i - start > (if c == b'"' { 4096 } else { 80 }) || tokens.len() >= 8192 {
+        if i - start > (if c == b'"' { 4096 } else { 80 }) || tokens.len() >= count {
             return Err(format!("byte {start}: token limit"));
         }
         tokens.push((&s[start..i], start));
@@ -310,6 +319,7 @@ impl<'a> Parser<'a> {
         let mut data = false;
         let mut clock = false;
         let mut net = false;
+        let mut tasks = false;
         while self.eat("!") {
             if self.eat("input") && !input {
                 input = true
@@ -319,8 +329,10 @@ impl<'a> Parser<'a> {
                 clock = true
             } else if self.eat("net") && !net {
                 net = true
+            } else if self.eat("tasks") && !tasks {
+                tasks = true
             } else {
-                return Err("expected unique ! input, ! data, ! net or ! clock".into());
+                return Err("expected unique ! input, ! data, ! net, ! tasks or ! clock".into());
             }
         }
         let enter = self.clause("enter")?;
@@ -369,6 +381,7 @@ impl<'a> Parser<'a> {
             data,
             clock,
             net,
+            tasks,
             enter,
             hold,
             leave,
@@ -379,12 +392,12 @@ impl<'a> Parser<'a> {
     }
 }
 pub fn parse(s: &str) -> Res<Vec<Gate>> {
-    Ok(module(s)?.1)
+    Ok(module(s, false)?.1)
 }
-pub fn module(s: &str) -> Res<(Schema, Vec<Gate>)> {
+pub fn module(s: &str, linked: bool) -> Res<(Schema, Vec<Gate>)> {
     let mut p = Parser {
         schema: Schema::default(),
-        tokens: lex(s)?,
+        tokens: tokenize(s, linked)?,
         i: 0,
     };
     let mut gates = vec![];
@@ -417,7 +430,7 @@ pub fn module(s: &str) -> Res<(Schema, Vec<Gate>)> {
             p.schema.fields.push(fields);
             continue;
         }
-        if gates.len() >= 64 {
+        if gates.len() >= if linked { 512 } else { 64 } {
             return Err("gate limit".into());
         }
         gates.push(

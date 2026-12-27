@@ -1,0 +1,6 @@
+# Pure request builder. Host grants only a serialized conversation.
+gate main() -> bytes ! data {
+    messages := dump(json(data()));
+    header := "{\"model\":\"local\",\"stream\":true,\"temperature\":0,\"max_tokens\":160,\"messages\":";
+    _ => give join(header,join(messages,"}"));
+}

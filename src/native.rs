@@ -135,7 +135,7 @@ impl Emitter {
                     let v = self.temp("load i64, ptr @grant".into());
                     self.store(*i, v)
                 }
-                Op::Post(..) | Op::Wait(..) | Op::Clock(..) => unreachable!(),
+                Op::Spawn(..) | Op::Post(..) | Op::Wait(..) | Op::Clock(..) => unreachable!(),
                 Op::Numeric(i, f, args) => self.primitive(*i, 0, *f as i32, args),
                 Op::Bytes(i, f, args) => self.primitive(*i, 1, *f as i32, args),
                 Op::Literal(i, bytes) => {
@@ -224,6 +224,9 @@ pub fn llvm(p: &Program) -> Res<String> {
     llvm_cli(p)
 }
 pub fn llvm_cli(p: &Program) -> Res<String> {
+    if p.units.iter().any(|u| u.tasks) {
+        return Err("tasks require the CLI VM".into());
+    }
     if p.units.iter().any(|u| u.net) {
         return Err("network requires the CLI VM".into());
     }

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod benchmark;
+mod chat;
 mod protocol;
 use stargate::{DATA_LIMIT, Output, compile, evaluate_with_port};
 use std::{env, fs::File, io::Read, process::ExitCode};
@@ -58,6 +59,9 @@ fn cli() -> Result<(), String> {
     let cmd = args.next().ok_or(
         "stargate check|run|verify|sweep|audit|ir|build|inspect|propose|modify|bench file.sg [--json] [--clock] [--modules DIR] [--post PORT] [--out NEW_FILE] [--input N] [--text TEXT | --data FILE]",
     )?;
+    if cmd == "chat" {
+        return chat::run(args);
+    }
     if cmd == "bench" {
         if args.next().is_some() {
             return Err("bench takes no arguments".into());
@@ -165,10 +169,21 @@ fn cli() -> Result<(), String> {
         return Ok(());
     }
     if cmd == "inspect" {
-        println!("{}", stargate::inspect(&s)?);
+        println!(
+            "{}",
+            if modules.is_some() {
+                stargate::inspect_linked(&s)?
+            } else {
+                stargate::inspect(&s)?
+            }
+        );
         return Ok(());
     }
-    let p = compile(&s)?;
+    let p = if modules.is_some() {
+        stargate::compile_linked(&s)?
+    } else {
+        compile(&s)?
+    };
     if let Some(path) = path {
         if !p.needs_data() {
             return Err("program does not declare ! data".into());

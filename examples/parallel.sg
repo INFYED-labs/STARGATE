@@ -1,0 +1,8 @@
+gate normalize(s:bytes)->bytes { _=>give ascii_lower(trim(s)); }
+gate size(s:bytes)->bytes { _=>give decimal(len(s)); }
+gate main()->bytes ! data ! tasks {
+    payload := data();
+    name := spawn(normalize,payload);
+    count := spawn(size,payload);
+    _ => give join(await(name),join(":",await(count)));
+}
