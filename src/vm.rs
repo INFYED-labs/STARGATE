@@ -2,32 +2,59 @@ use super::*;
 pub fn execute(p: &Program, input: Option<i64>, fuel: u64) -> Res<i64> {
     match evaluate(p, input, None, fuel)? {
         Output::Number(n) => Ok(n),
-        _ => Err("bytes result requires evaluate".into()),
+        _ => Err("non-integer result requires evaluate".into()),
     }
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Output {
     Number(i64),
+    Float(f64),
     Bytes(Vec<u8>),
 }
 pub fn evaluate(p: &Program, input: Option<i64>, data: Option<&[u8]>, fuel: u64) -> Res<Output> {
+    evaluate_at(p, input, data, fuel, None)
+}
+/// A single host-supplied Unix millisecond snapshot makes a trace replayable.
+pub fn evaluate_at(
+    p: &Program,
+    input: Option<i64>,
+    data: Option<&[u8]>,
+    fuel: u64,
+    clock: Option<i64>,
+) -> Res<Output> {
     let mut budget = Budget {
+        clock,
         fuel,
         work: 16777216,
     };
     run(p, input, data, &mut budget)
 }
 struct Budget {
+    clock: Option<i64>,
     fuel: u64,
     work: usize,
 }
 fn run(p: &Program, input: Option<i64>, data: Option<&[u8]>, budget: &mut Budget) -> Res<Output> {
     let entry = &p.units[p.entry];
+    if entry.clock && budget.clock.is_none() {
+        return Err("denied: missing clock grant".into());
+    }
     if entry.data && data.is_none() {
         return Err("denied: missing data grant".into());
     }
     let mut arena = bytes::Arena::new(data)?;
-    let v = call(p, p.entry, vec![], input, budget, &mut arena)?;
+    let v = call(
+        p,
+        p.entry,
+        vec![],
+        input,
+        budget,
+        &mut arena,
+        &mut numeric::Arrays::default(),
+    )?;
+    if entry.ret == Ty::F64 {
+        return Ok(Output::Float(f64::from_ne_bytes(v.to_ne_bytes())));
+    }
     if entry.ret == Ty::Bytes {
         Ok(Output::Bytes(arena.get(v)?.to_vec()))
     } else {
@@ -44,6 +71,7 @@ pub fn sweep(p: &Program, lo: i64, hi: i64) -> Res<u64> {
     }
     let mut budget = Budget {
         fuel: 1000000,
+        clock: None,
         work: 16777216,
     };
     for n in lo..=hi {
@@ -58,6 +86,7 @@ fn call(
     input: Option<i64>,
     budget: &mut Budget,
     arena: &mut bytes::Arena,
+    arrays: &mut numeric::Arrays,
 ) -> Res<i64> {
     let u = &p.units[id];
     if u.input && input.is_none() {
@@ -77,10 +106,17 @@ fn call(
                     .ok_or("unknown: byte work budget exhausted")?;
                 slots[*i] = arena.push(v)?
             }
+            Op::Numeric(i, f, args) => {
+                slots[*i] = arrays.apply(*f, args, &slots, &mut budget.work, arena)?
+            }
             Op::Bytes(i, f, args) => slots[*i] = arena.apply(*f, args, &slots, &mut budget.work)?,
             Op::Const(i, n) => slots[*i] = *n,
             Op::Move(i, j) => slots[*i] = slots[*j],
+            Op::Clock(i) => slots[*i] = budget.clock.ok_or("denied: missing clock grant")?,
             Op::Input(i) => slots[*i] = input.ok_or("denied")?,
+            Op::Binary(i, k, l, r) if u.types[*l] == Ty::F64 => {
+                slots[*i] = numeric::binary(k, slots[*l], slots[*r])?
+            }
             Op::Binary(i, k, l, r) => slots[*i] = calc(k, slots[*l], slots[*r])?,
             Op::Call(i, j, v) => {
                 slots[*i] = call(
@@ -90,6 +126,7 @@ fn call(
                     input,
                     budget,
                     arena,
+                    arrays,
                 )?
             }
             Op::Check(i, k) => {

@@ -101,7 +101,7 @@ impl Emitter {
                     let v = self.temp("load i64, ptr @grant".into());
                     self.store(*i, v)
                 }
-                Op::Literal(..) | Op::Bytes(..) => unreachable!(),
+                Op::Clock(..) | Op::Numeric(..) | Op::Literal(..) | Op::Bytes(..) => unreachable!(),
                 Op::Move(i, j) => {
                     let v = self.load(*j);
                     self.store(*i, v)
@@ -178,6 +178,17 @@ pub fn llvm(p: &Program) -> Res<String> {
     llvm_cli(p)
 }
 pub fn llvm_cli(p: &Program) -> Res<String> {
+    if p.units.iter().any(|u| u.clock) {
+        return Err("clock requires the VM".into());
+    }
+    if p.units.iter().any(|u| {
+        u.types
+            .iter()
+            .chain([&u.ret])
+            .any(|t| matches!(t, Ty::F64 | Ty::Ints | Ty::Floats))
+    }) {
+        return Err("arrays and f64 require the VM; use run".into());
+    }
     if p.units
         .iter()
         .any(|u| u.data || u.ret == Ty::Bytes || u.types.contains(&Ty::Bytes))

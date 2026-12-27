@@ -19,7 +19,6 @@ pub(super) fn signature(n: &str) -> Option<(Fn, &'static [Ty], Ty)> {
     use Ty::*;
     Some(match n {
         "data" => (Fn::Data, &[], Bytes),
-        "len" => (Fn::Len, &[Bytes], Int),
         "at" => (Fn::At, &[Bytes, Int], Int),
         "slice" => (Fn::Slice, &[Bytes, Int, Int], Bytes),
         "join" => (Fn::Join, &[Bytes, Bytes], Bytes),

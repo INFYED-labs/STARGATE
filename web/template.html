@@ -586,7 +586,7 @@
       <section class="hero">
         <div>
           <div class="meta">
-            Programming language &nbsp; / &nbsp; v0.2.0-rc.1
+            Programming language &nbsp; / &nbsp; v0.3.0-dev
           </div>
           <h1>STARGATE</h1>
           <p>
@@ -616,6 +616,7 @@
             <option value="input">input.sg · Ownership</option>
             <option value="series">series.sg · Sum</option>
             <option value="calculator">calculator.sg · Calculator</option>
+            <option value="rank">rank.sg · Rank scores</option>
             <option value="lines">lines.sg · Line count</option>
           </select>
         </div>
@@ -786,7 +787,7 @@ cargo build --release --locked --offline
           $("allowText").checked,
         ] = drafts.get(current) ?? [
           samples[current],
-          { root: "81", input: "21" }[current] ?? "",
+          { root: "81", input: "21", rank: "90" }[current] ?? "",
           { calculator: "21*2", lines: "first\nsecond\n" }[current] ?? "",
           ["calculator", "lines"].includes(current),
         ];

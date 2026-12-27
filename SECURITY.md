@@ -13,3 +13,5 @@ Invariant: all gates checked before evaluation, no silent wrap, no authority fro
 ## Data grants
 
 The trusted operator can pass a regular file with `--data` or text with `--text`, never both. The CLI follows filesystem links; use only operator-controlled paths, not guest-supplied names or directories writable by others. No path crosses into guest code. The data is not secret from the program or its output. The browser uses an independent text grant, never a local path. Treat the native argv reader in `src/argv.ll` as part of the trusted runtime. Capability checks do not protect a user who runs untrusted native binaries.
+### 0.3 local host boundaries
+`--clock` discloses one time snapshot. `--out` is a trusted host routing decision, not authority to open arbitrary guest paths. Use a trusted directory: create_new refuses an existing final component including symlinks but does not sandbox parent directories. A write failure can leave partial output. Treat raw bytes as untrusted. No network, ambient clock or filesystem access was added to the VM.

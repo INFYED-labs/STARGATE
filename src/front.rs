@@ -3,6 +3,7 @@ use crate::{Res, Ty};
 #[derive(Debug)]
 pub enum Expr {
     Num(i64),
+    Real(f64),
     Literal(Vec<u8>),
     Bit(bool),
     Name(String),
@@ -20,6 +21,7 @@ pub struct Gate {
     pub ret: Ty,
     pub input: bool,
     pub data: bool,
+    pub clock: bool,
     pub enter: Option<Expr>,
     pub hold: Option<Expr>,
     pub leave: Option<Expr>,
@@ -72,7 +74,13 @@ pub(super) fn lex(s: &str) -> Res<Vec<(&str, usize)>> {
             }
             b'0'..=b'9' => {
                 while i < b.len() && b[i].is_ascii_digit() {
-                    i += 1
+                    i += 1;
+                }
+                if b.get(i) == Some(&b'.') && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                    i += 1;
+                    while i < b.len() && b[i].is_ascii_digit() {
+                        i += 1;
+                    }
                 }
             }
             _ if matches!(
@@ -147,6 +155,9 @@ impl<'a> Parser<'a> {
     fn ty(&mut self) -> Res<Ty> {
         let t = match self.peek() {
             "int" => Ty::Int,
+            "ints" => Ty::Ints,
+            "floats" => Ty::Floats,
+            "f64" => Ty::F64,
             "bit" => Ty::Bit,
             "parcel" => Ty::Parcel,
             "bytes" => Ty::Bytes,
@@ -208,6 +219,10 @@ impl<'a> Parser<'a> {
                     })
                 }
                 Expr::Literal(v)
+            }
+            s if s.starts_with(|c: char| c.is_ascii_digit()) && s.contains('.') => {
+                self.i += 1;
+                Expr::Real(s.parse().map_err(|_| "invalid decimal")?)
             }
             s if s.starts_with(|c: char| c.is_ascii_digit()) => Expr::Num(self.number()?),
             s => {
@@ -276,13 +291,16 @@ impl<'a> Parser<'a> {
         let ret = self.ty()?;
         let mut input = false;
         let mut data = false;
+        let mut clock = false;
         while self.eat("!") {
             if self.eat("input") && !input {
                 input = true
             } else if self.eat("data") && !data {
                 data = true
+            } else if self.eat("clock") && !clock {
+                clock = true
             } else {
-                return Err("expected unique ! input or ! data".into());
+                return Err("expected unique ! input, ! data or ! clock".into());
             }
         }
         let enter = self.clause("enter")?;
@@ -329,6 +347,7 @@ impl<'a> Parser<'a> {
             ret,
             input,
             data,
+            clock,
             enter,
             hold,
             leave,

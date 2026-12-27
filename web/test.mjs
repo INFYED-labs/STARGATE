@@ -44,4 +44,8 @@ assert.deepEqual(run(example("lines"), undefined, "a\nb\n"), [true, "2"]);
 assert.deepEqual(run(example("lines"), undefined, ""), [true, "0"]);
 assert.deepEqual(run(example("lines")), [false, "denied: missing data grant"]);
 assert.deepEqual(run('gate main()->bytes{_=>give "";}'), [true, ""]);
+assert.deepEqual(run(example("rank"), 90n), [true, "1"]);
+assert.deepEqual(run(example("rank"), 60n), [true, "2"]);
+assert.deepEqual(run("gate main()->f64{_=>give pow(2.0,3.0);}"),[true,"8"]);
+assert.equal(run("gate main()->int{_=>give get(ints(),0);}")[0],false);
 console.log("Wasm smoke checks passed");

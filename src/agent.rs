@@ -35,13 +35,22 @@ pub fn inspect(s: &str) -> Res<String> {
             .collect::<Vec<_>>()
             .join(",");
         let clauses = [&g.enter, &g.hold, &g.leave].map(|x| format!("{x:?}"));
-        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"data":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,u.data,clauses[0],clauses[1],clauses[2],nodes.join(",")));
+        rows.push(format!(r#"{{"gate":{:?},"params":[{params}],"return":"{:?}","input":{},"data":{},"clock":{},"calls":{calls:?},"enter":{:?},"hold":{:?},"leave":{:?},"bindings":[{}]}}"#,g.name,u.ret,u.input,u.data,u.clock,clauses[0],clauses[1],clauses[2],nodes.join(",")));
     }
     Ok(format!(r#"{{"protocol":1,"gates":[{}]}}"#, rows.join(",")))
 }
 
 /// Read-only transaction: only a single expression may change. Never publish it.
 pub fn propose(s: &str, id: &str, expr: &str) -> Res<String> {
+    propose_with(s, id, expr, None, None)
+}
+pub fn propose_with(
+    s: &str,
+    id: &str,
+    expr: &str,
+    input: Option<i64>,
+    data: Option<&[u8]>,
+) -> Res<String> {
     let original = compile(s)?;
     if expr.len() > 4096
         || expr.contains('#')
@@ -61,7 +70,7 @@ pub fn propose(s: &str, id: &str, expr: &str) -> Res<String> {
                 if types(&original.units[j]) != types(&p.units[j]) {
                     return Err("protected: binding types changed".into());
                 }
-                evaluate(&p, None, None, 100000)?;
+                evaluate(&p, input, data, 100000)?;
                 return Ok(candidate);
             }
         }

@@ -2,7 +2,23 @@
 
 **A research programming language for explicit state transitions and executable contracts.**
 
-Infyed Labs · 0.2.0-rc.1 · Experimental · `.sg`
+Infyed Labs · 0.3.0-dev · Experimental · `.sg`
+
+### Try the local 0.3 profile
+
+```sh
+cargo build --release --locked --offline
+sg=./target/release/stargate
+$sg run examples/rank.sg --input 90     # 1 (first maximum of 0.25, 0.90, 0.75)
+$sg run examples/rank.sg --input 50     # 2
+$sg run examples/stamp.sg --clock --text hello
+$sg verify examples/rank.sg --json --input 75
+$sg inspect examples/rank.sg --json
+$sg modify examples/rank.sg --json '["main.scores","floats(1.0,0.5)"]' --input 90
+$sg bench
+```
+
+`src/front.rs` parses gates. `lower.rs` checks contracts, grants and types and emits slot instructions. `vm.rs` dispatches numeric operations to `numeric.rs`; `web/bridge.rs` exposes the same VM to the playground. `main.rs` owns host file and time decisions. See the 0.3 addendum in SPEC.md for limits.
 
 STARGATE programs describe what must hold on entry, after each state transition and before returning a value. A handwritten Rust frontend checks types, ownership and declared effects, then lowers programs to a typed slot IR shared by an interpreter and an LLVM backend.
 
@@ -37,8 +53,8 @@ cargo build --release --offline --locked
 
 ## Scope
 
-- **Available:** integers, bits, linear parcels, immutable bindings, calls to earlier gates, guarded transitions, bounded execution, integer and byte grants, checked byte slices, decimal conversion, diagnostics, agent proposals and native compilation of numeric programs with optional integer input.
-- **Not available:** general arrays, Unicode string operations, imports, arbitrary recursion, guest file/network access, threads, self-hosting or a proof checker. This is not a production sandbox.
+- **Available:** integers, bits, linear parcels, immutable bindings, calls to earlier gates, guarded transitions, bounded execution, integer and byte grants, checked byte slices, decimal conversion, diagnostics, agent proposals and numeric arrays and binary64 in the VM, clock snapshots, and native compilation of integer programs with optional integer input.
+- **Not available:** arbitrary element types, in-place array mutation, Unicode string operations, imports, arbitrary recursion, guest file/network access, threads, self-hosting or a proof checker. This is not a production sandbox.
 - **Browser:** [build the playground](web/README.md) from the same Rust frontend and VM. The browser does not invoke Clang.
 
 ## Process text or a small file
@@ -70,7 +86,7 @@ $sg propose examples/series.sg main.count '12'  # intentional rejection
 bin=$($sg build examples/gcd.sg) && file "$bin" && "$bin"
 ```
 
-`build` leaves program.ll and program in a new sg-build-PID directory. Requires /usr/bin/clang, host libc and linker. No byte operations. For `main` with `! input`, supply one signed decimal argument at runtime. Missing, invalid and overflowing arguments exit 27. Native process: result on stdout, exit 0. Exits 21 arithmetic, 22 fuel unknown, 23 enter, 24 hold, 25 leave, 26 explicit failure (numeric payload on stdout). Always check status before reading a number. Interpreter reports failures on stderr with exit 1. Native and VM error presentation differs.
+`build` leaves program.ll and program in a new sg-build-PID directory. Requires /usr/bin/clang, host libc and linker. No bytes, arrays, floats or clock. For `main` with `! input`, supply one signed decimal argument at runtime. Missing, invalid and overflowing arguments exit 27. Native process: result on stdout, exit 0. Exits 21 arithmetic, 22 fuel unknown, 23 enter, 24 hold, 25 leave, 26 explicit failure (numeric payload on stdout). Always check status before reading a number. Interpreter reports failures on stderr with exit 1. Native and VM error presentation differs.
 
 ## Follow a program through the compiler
 

@@ -50,6 +50,7 @@ impl Builder<'_> {
     fn expr(&mut self, x: &Expr, pure: bool) -> Res<Slot> {
         let op = match x {
             Expr::Literal(v) => Op::Literal(self.slot(Ty::Bytes)?, v.clone()),
+            Expr::Real(n) => Op::Const(self.slot(Ty::F64)?, i64::from_ne_bytes(n.to_ne_bytes())),
             Expr::Num(n) => Op::Const(self.slot(Ty::Int)?, *n),
             Expr::Bit(b) => Op::Const(self.slot(Ty::Bit)?, i64::from(*b)),
             Expr::Name(n) => {
@@ -78,17 +79,34 @@ impl Builder<'_> {
                     self.u.code.push(Op::Bytes(dst, f, vec![l, r]));
                     return Ok(dst);
                 }
-                if t == Ty::Parcel || (t == Ty::Bit && !matches!(k.as_str(), "==" | "!=")) {
+                if matches!(t, Ty::Parcel | Ty::Ints | Ty::Floats)
+                    || (t == Ty::Bit && !matches!(k.as_str(), "==" | "!="))
+                {
                     return Err(format!("invalid {k} for {t:?}"));
                 }
                 let out = if matches!(k.as_str(), "+" | "-" | "*" | "/" | "%") {
-                    Ty::Int
+                    t
                 } else {
                     Ty::Bit
                 };
                 Op::Binary(self.slot(out)?, k.clone(), l, r)
             }
             Expr::Call(n, xs) => {
+                if let Some(f) = numeric::Fn::lookup(n) {
+                    let args = xs
+                        .iter()
+                        .map(|x| self.expr(x, pure))
+                        .collect::<Res<Vec<_>>>()?;
+                    let ts = args.iter().map(|&i| self.u.types[i]).collect::<Vec<_>>();
+                    if n == "len" && ts == [Ty::Bytes] {
+                        let dst = self.slot(Ty::Int)?;
+                        self.u.code.push(Op::Bytes(dst, bytes::Fn::Len, args));
+                        return Ok(dst);
+                    }
+                    let dst = self.slot(f.result(&ts)?)?;
+                    self.u.code.push(Op::Numeric(dst, f, args));
+                    return Ok(dst);
+                }
                 if let Some((f, params, ret)) = bytes::signature(n) {
                     if f == bytes::Fn::Data && (pure || !self.u.data) {
                         return Err("data() requires ! data outside predicates".into());
@@ -110,6 +128,12 @@ impl Builder<'_> {
                     return Err("call in predicate".into());
                 }
                 match n.as_str() {
+                    "clock" => {
+                        if !xs.is_empty() || !self.u.clock {
+                            return Err("clock() requires ! clock".into());
+                        }
+                        Op::Clock(self.slot(Ty::Int)?)
+                    }
                     "input" => {
                         if !xs.is_empty() || !self.u.input {
                             return Err("input() requires ! input".into());
@@ -132,6 +156,9 @@ impl Builder<'_> {
                             .enumerate()
                             .find(|(_, f)| f.name == *n)
                             .ok_or_else(|| format!("unknown or forward call {n}"))?;
+                        if f.clock && !self.u.clock {
+                            return Err(format!("{n} requires ! clock"));
+                        }
                         if f.data && !self.u.data {
                             return Err(format!("{n} requires ! data"));
                         }
@@ -236,7 +263,10 @@ pub fn compile(s: &str) -> Res<Program> {
         if units.iter().any(|u| u.name == g.name) {
             return Err(format!("duplicate gate {}", g.name));
         }
-        if bytes::signature(&g.name).is_some() {
+        if g.name == "clock"
+            || numeric::Fn::lookup(&g.name).is_some()
+            || bytes::signature(&g.name).is_some()
+        {
             return Err(format!("reserved builtin {}", g.name));
         }
         let u = Unit {
@@ -245,6 +275,7 @@ pub fn compile(s: &str) -> Res<Program> {
             ret: g.ret,
             input: g.input,
             data: g.data,
+            clock: g.clock,
             types: vec![],
             locals: vec![],
             code: vec![],
@@ -264,7 +295,7 @@ pub fn compile(s: &str) -> Res<Program> {
         for op in &mut unit.code {
             match op {
                 Op::Const(i, n) => constants[*i] = Some(*n),
-                Op::Binary(i, k, l, r) => {
+                Op::Binary(i, k, l, r) if unit.types[*l] != Ty::F64 => {
                     if let (Some(x), Some(y)) = (constants[*l], constants[*r])
                         && let Ok(v) = calc(k, x, y)
                     {
@@ -281,8 +312,8 @@ pub fn compile(s: &str) -> Res<Program> {
         .iter()
         .position(|u| u.name == "main")
         .ok_or("missing main")?;
-    if units[entry].arity != 0 || !matches!(units[entry].ret, Ty::Int | Ty::Bytes) {
-        return Err("require main() -> int or bytes".into());
+    if units[entry].arity != 0 || !matches!(units[entry].ret, Ty::Int | Ty::Bytes | Ty::F64) {
+        return Err("require main() -> int, f64 or bytes".into());
     }
     let mut reachable = BTreeSet::from([entry]);
     for (i, u) in units.iter().enumerate().rev() {

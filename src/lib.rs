@@ -2,18 +2,22 @@
 mod agent;
 mod bytes;
 mod front;
-pub use agent::{inspect, propose};
+mod numeric;
+pub use agent::{inspect, propose, propose_with};
 mod native;
 pub use native::{llvm, llvm_cli};
 mod lower;
 mod vm;
 pub use lower::compile;
-pub use vm::{Output, evaluate, execute, sweep};
+pub use vm::{Output, evaluate, evaluate_at, execute, sweep};
 pub const DATA_LIMIT: usize = 65536;
 type Res<T> = Result<T, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ty {
     Int,
+    F64,
+    Ints,
+    Floats,
     Bit,
     Parcel,
     Bytes,
@@ -23,6 +27,8 @@ type Slot = usize;
 enum Op {
     Const(Slot, i64),
     Input(Slot),
+    Clock(Slot),
+    Numeric(Slot, numeric::Fn, Vec<Slot>),
     Literal(Slot, Vec<u8>),
     Bytes(Slot, bytes::Fn, Vec<Slot>),
     Move(Slot, Slot),
@@ -44,6 +50,7 @@ struct Unit {
     ret: Ty,
     input: bool,
     data: bool,
+    clock: bool,
     code: Vec<Op>,
     header: usize,
 }

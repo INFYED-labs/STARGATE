@@ -1,0 +1,12 @@
+# Return the first index with the highest score. The middle score is supplied by the caller.
+gate best(scores: floats, i: int, winner: int) -> int
+    hold winner < len(scores)
+    leave result < len(scores) {
+    i == len(scores) => give winner;
+    get(scores,i) > get(scores,winner) => next(scores,i+1,i);
+    _ => next(scores,i+1,winner);
+}
+gate main() -> int ! input {
+    scores := floats(0.25, real(input()) / 100.0, 0.75);
+    _ => give best(scores,1,0);
+}
