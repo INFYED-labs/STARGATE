@@ -48,4 +48,3 @@ No acceptance apps or self-hosting. No independent hidden suite, cross-language 
 Fresh checks on 2026-12-27 (Apple silicon, Node 26.14, Rust 26.14.0): `node bootstrap/test.mjs` produces A == B == C at sha256 099a2ef93ffdaa6b92120c676aeeaa8214bdf392ffd385b293aedc2fca6700e1 (3161 bytes), and an independent program prints 2307 under both the Rust VM and SG1. The seed is the existing Rust compiler, not a STARGATE-built compiler; no hardcoded answers, compiler builtins or host parsing were used. This is a fixed point for a small subset, not a compiler for STARGATE.
 
 `bash mac/test.sh fixture` passes all eleven checks, including visible output before exit, incremental reply, split UTF-8, failure, cancellation, opt-in history and the AppKit harness. It writes screenshots under `target/mac-test-fixture/`. Real-endpoint streaming is not verified in CI and remains unverified; the fixture is a process test, not a model.
-
